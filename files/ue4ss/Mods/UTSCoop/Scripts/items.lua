@@ -1,0 +1,645 @@
+-- UTSCoop items (v0.8.0): both players have the same things around them.
+-- The game creates all things with the world and keeps them in the save, and the friend gets the host's save. So both start
+-- with the same ones, and only changes travel: taken, put down, moved, used up, new. The host's world is the real one:
+-- nothing vanishes there unless the friend had it in his hands, and what he had stays there when he leaves.
+local M = {}
+local P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, Placed, Seats, cfg
+
+local CLASS = "__ITEM_Parent_C"
+local Items = {}    -- number -> thing. The number is kept in the thing itself, the game does not use that field
+local Away = {}     -- number -> the other player has it, here it is hidden
+local With = {}     -- host: { thing, slot, back }, what the friend has. Hidden, it goes with the host's hero
+local Held = {}     -- number -> thing in the own hands
+local Selling = {}  -- number -> price, lies on a shelf
+local Bought = {}   -- number -> price, taken from a shelf by the own player
+local Hot = {}      -- number -> the time until which every move is told at once
+local Told = {}     -- number -> { place, condition }, what both PCs know
+local Queue = {}    -- things still to be looked at in this round
+local Gone = {}     -- number -> not found once
+local Said = {}     -- number -> how often the host has told the friend who has it: "TAKE", "PUT", "NO"
+local Wheel = {}    -- number -> it is a wheel. To ask every thing for its class each round takes too long
+local count, ready, asked, world, calm = 0, false, false, nil, 0
+
+-- ---------- helpers ----------
+local function V(x, y, z) return { X = x, Y = y, Z = z } end
+local function Alive(i) return i and i:IsValid() and not i.bActorIsBeingDestroyed end
+local function No(i) return i.ObjectId:ToString():match("^[hf]%d+$") end
+local function Class(i) return i:GetClass():GetFullName():match("%S+$") end
+local function Parent(i) local p = i:GetAttachParentActor(); return p and p:IsValid() and p or nil end
+local function IsPart(i) return Parent(i) and not i.InHand and i.NowAttachedToSocket:ToString() ~= "None" end -- not just riding in the bed
+local function Same(a, b) return a:GetAddress() == b:GetAddress() end
+local function Place(i)
+  local l, r = i:K2_GetActorLocation(), i:K2_GetActorRotation()
+  return string.format("%.0f,%.0f,%.0f,%.0f,%.0f,%.0f", l.X, l.Y, l.Z, r.Pitch, r.Yaw, r.Roll)
+end
+local function Numbers(s) local t = {}; for n in s:gmatch("[^,]+") do t[#t + 1] = tonumber(n) end; return t end
+local function Far(a, b) -- squared, cm
+  a, b = Numbers(a), Numbers(b)
+  return (a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2
+end
+local function IsWheel(i) return Class(i):find("WheelBody", 1, true) ~= nil end -- the only kind of thing that carries another one
+local function Off(i, place) -- how far it is from there, squared, cm
+  local l, x, y, z = i:K2_GetActorLocation(), place:match("^([^,]+),([^,]+),([^,]+)")
+  return (l.X - x) ^ 2 + (l.Y - y) ^ 2 + (l.Z - z) ^ 2
+end
+local function Condition(i, wheel)
+  if wheel == nil then wheel = IsWheel(i) end
+  local t = {}
+  i.Parameters_Current:ForEach(function(k, v) t[#t + 1] = k:get():ToString() .. "=" .. math.floor(v:get()) end)
+  table.sort(t)
+  return table.concat(t, "/") .. (wheel and Seats.What(i):match("%+.*") or "")
+end
+local function SetCondition(i, want)
+  if want == Condition(i) then return end
+  for k, v in want:gmatch("([^=/]+)=(%-?%d+)") do i:SetParameterCurrent(k, tonumber(v), false, 0) end
+  if NetRole() == "client" and IsWheel(i) then Seats.WithHostHands(function() Seats.Dress(i, want) end) end
+end
+-- News is on its way for a while. The friend says with every "TAKE" how much he has heard about the thing. If the host has said
+-- more since, he reached for something that was not there any more: the host says "NO" and where it really is.
+local function Heard(no, count) if NetRole() == "client" then Said[no] = tonumber(count) or (Said[no] or 0) + 1 end end
+local function Tell(head, no, rest)
+  if NetRole() == "server" then Said[no] = (Said[no] or 0) + 1 end
+  Send(head .. "|" .. no .. (rest and "|" .. rest or ""))
+end
+local function TellPut(no, speed)
+  Told[no] = { Place(Items[no]), Condition(Items[no]) }
+  Hot[no] = os.time() + 3
+  Tell("PUT", no, Told[no][1] .. "|" .. (speed or "0,0,0") .. "|" .. Told[no][2])
+end
+local function SendAll(head, all) -- as many in one message as the line carries
+  local some, size = {}, 0
+  for _, one in ipairs(all) do
+    if size + #one > 700 then Send(head .. table.concat(some, ";")); some, size = {}, 0 end
+    some[#some + 1] = one; size = size + #one + 1
+  end
+  if #some > 0 then Send(head .. table.concat(some, ";")) end
+end
+
+-- ---------- one thing ----------
+local function Solid(i, on)
+  i:SetActorHiddenInGame(not on)
+  i.StaticMesh:SetCollisionEnabled(on and 3 or 0)
+  i.StaticMesh:SetSimulatePhysics(on)
+  for _, part in pairs(Seats.Parts(i)) do -- the tire on a wheel
+    part:SetActorHiddenInGame(not on)
+    part.StaticMesh:SetCollisionEnabled(on and 1 or 0)
+  end
+end
+local function Move(i, place)
+  local t = Numbers(place)
+  i:K2_SetActorLocationAndRotation(V(t[1], t[2], t[3]), { Pitch = t[4], Yaw = t[5], Roll = t[6] }, false, {}, true)
+end
+local function OutOfHand(i, hero) -- lets it go without throwing
+  hero = hero or LocalHero()
+  for slot = 1, hero and #hero.ItemsInHand or 0 do
+    local x, chosen = hero.ItemsInHand[slot], hero.ItemInHandIndex
+    if x and x:IsValid() and Same(x, i) then
+      hero.ItemInHandIndex = slot - 1 -- the game empties the chosen slot
+      i:DetachFromHand(false)
+      hero.ItemInHandIndex = chosen; hero:SwitchItemInHand() -- it shows another one meanwhile
+      return
+    end
+  end
+end
+local function OffShelf(i)
+  if not i.IsSelling then return end
+  i.IsSelling = false
+  local shelf = i.MyShopper
+  if shelf and shelf:IsValid() then shelf:PriceTagVisibility() end
+end
+local function OnShelf(i) -- when the game loads a save, a shelf may miss its thing: the friend would get it for nothing
+  if i.IsSelling then return end
+  local at, shelf, near = i:K2_GetActorLocation(), nil, 150 ^ 2
+  for _, s in ipairs(FindAllOf("BP_ItemShopper_C") or {}) do
+    if s:IsValid() and not (Alive(s.MyItem) and s.MyItem.IsSelling) then
+      local l = s:K2_GetActorLocation()
+      local far = (l.X - at.X) ^ 2 + (l.Y - at.Y) ^ 2 + (l.Z - at.Z) ^ 2
+      if far < near then shelf, near = s, far end
+    end
+  end
+  i.StaticMesh:SetSimulatePhysics(false)
+  i.IsSelling = true
+  if not shelf then return end
+  i.MyShopper = shelf; shelf.MyItem = i
+  shelf:SetPrice()
+  shelf.meshPrice:SetVisibility(true, true); shelf.Plane:SetVisibility(false, false) -- the sign "sold out"
+end
+-- The game throws away what lies around when the host dies or drives into a new biome, and saves the rest. Only what hangs on
+-- somebody or something stays. So what the friend has hangs on the host's hero, and comes home with him.
+local function Riding() -- the car the host sits in
+  local hero = LocalHero()
+  if not hero then return end
+  local car = hero.ImInCar
+  return car and car:IsValid() and car or Parent(hero)
+end
+local function Hang(it)
+  local hero, car = LocalHero(), Riding()
+  if not hero then return end
+  local at
+  if car and car.ItemsLocker and car.ItemsLocker:IsValid() then
+    local l = car.ItemsLocker:K2_GetComponentLocation()
+    at = V(l.X, l.Y, l.Z + 40 + 40 * it.slot) -- over the bed: loaded from a save it must not be in the cabin
+  else
+    local l, turn = hero:K2_GetActorLocation(), it.slot * math.pi * 2 / 5
+    at = V(l.X + 70 * math.cos(turn), l.Y + 70 * math.sin(turn), l.Z) -- five hands, five places around him
+  end
+  it.thing:K2_DetachFromActor(1, 1, 1)
+  it.thing:K2_SetActorLocation(at, false, {}, true)
+  it.thing:K2_AttachToActor(hero, FName("None"), 1, 1, 1, false)
+end
+local function TakeOver(i) -- host: the friend has it now
+  local used = {}
+  for _, it in ipairs(With) do used[it.slot] = true end
+  local slot = 0
+  while used[slot] do slot = slot + 1 end
+  With[#With + 1] = { thing = i, slot = slot }
+  Hang(With[#With])
+end
+local function LetGo(i)
+  if NetRole() ~= "server" then return end
+  for k, it in ipairs(With) do if Same(it.thing, i) then table.remove(With, k); break end end
+  i:K2_DetachFromActor(1, 1, 1)
+end
+local function GiveAway(no) -- the other player has it now
+  local i = Items[no]
+  OffShelf(i)
+  if i.InHand then OutOfHand(i) end
+  Solid(i, false)
+  if NetRole() == "server" and not Away[no] then TakeOver(i) end
+  Away[no], Held[no], Hot[no], Selling[no] = true, nil, nil, nil
+end
+local function Create(class, place, condition)
+  local kind = StaticFindObject(class)
+  if not kind:IsValid() then LoadAsset(class:match("^[^.]+")); kind = StaticFindObject(class) end
+  if not kind:IsValid() then P("items: no such thing here: " .. class); return end
+  local t, game = Numbers(place), StaticFindObject("/Script/Engine.Default__GameplayStatics")
+  local at = { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Translation = V(t[1], t[2], t[3]), Scale3D = V(1, 1, 1) }
+  local i = game:BeginDeferredActorSpawnFromClass(LocalPC(), kind, at, 1, nil)
+  game:FinishSpawningActor(i, at)
+  Move(i, place); SetCondition(i, condition)
+  return i
+end
+local function ShelfPrice(i) -- only as long as it lies there: afterwards the game names what a trader would pay
+  if not i.IsSelling then return end
+  local out = {}
+  i:CalculateSellPrice(out)
+  return out.Price
+end
+local function Register(i, no) i.ObjectId = no; Wheel[no] = IsWheel(i); Items[no] = i; Told[no] = { Place(i), Condition(i) }; Selling[no] = ShelfPrice(i) end
+local function NewNo() count = count + 1; return (NetRole() == "server" and "h" or "f") .. count end
+local function Forget()
+  Items, Away, Held, Selling, Bought, Hot, Told, Queue, Gone, Said, Wheel = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+  count, ready, asked, calm = 0, false, false, 0
+end
+local function Drop(no) Items[no], Away[no], Held[no], Selling[no], Bought[no], Hot[no], Told[no], Gone[no], Said[no], Wheel[no] = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil end
+
+-- ---------- parts of a car ----------
+-- A part on a car or a tire on a wheel has no number, seats.lua takes care of it. The friend takes one off: the host takes
+-- off the same one. A place is "socEngine", "WheelFL" or, for the tire on that wheel, "WheelFL>socTire".
+local OnCar = {} -- client: car or wheel -> { place -> class }, as it was a moment ago
+local function AllParts(on)
+  local out = Seats.Parts(on)
+  local wheels = {}
+  for place, part in pairs(out) do if IsWheel(part) then wheels[place] = part end end
+  for place, wheel in pairs(wheels) do for sub, tire in pairs(Seats.Parts(wheel)) do out[place .. ">" .. sub] = tire end end
+  return out
+end
+local function Carriers() -- key of a car or number of a wheel that lies somewhere -> it
+  local out = Seats.CarsByKey()
+  for no, i in pairs(Items) do if Alive(i) and IsWheel(i) then out[no] = i end end
+  return out
+end
+local function RememberParts()
+  OnCar = {}
+  local hero = LocalHero()
+  if not hero then return end
+  local me = hero:K2_GetActorLocation()
+  for key, on in pairs(Carriers()) do
+    local l = on:K2_GetActorLocation()
+    if (l.X - me.X) ^ 2 + (l.Y - me.Y) ^ 2 < 1500 ^ 2 then -- he takes nothing off a car far away, and a look at all of them costs a frame
+      OnCar[key] = {}
+      for place, part in pairs(AllParts(on)) do OnCar[key][place] = Class(part) end
+    end
+  end
+end
+local function TakenOff(i) -- a thing without a number in the friend's hands: where was it?
+  if NetRole() ~= "client" then return end
+  local on, class = Carriers(), Class(i)
+  for key, places in pairs(OnCar) do
+    local now = on[key] and AllParts(on[key]) or {}
+    for place, was in pairs(places) do
+      if was == class and not now[place] then places[place] = nil; return key .. "|" .. place end
+    end
+  end
+end
+local function PutOn(i) -- the friend has put it on a car or a wheel
+  for key, on in pairs(Carriers()) do
+    for place, part in pairs(AllParts(on)) do if Same(part, i) then return key .. "|" .. place end end
+  end
+end
+
+local function Introduce(i, inHand)
+  local no = NewNo()
+  Register(i, no)
+  Send("NEW|" .. no .. "|" .. Class(i) .. "|" .. Told[no][1] .. "|" .. (inHand and 1 or 0) .. "|" .. Told[no][2])
+  if not inHand then Hot[no] = os.time() + 3 end -- a drink drops out of the machine
+  return no
+end
+
+-- ---------- vending machines ----------
+-- The machine gives a random thing on the PC where the button was pressed, the other one gets a copy of it.
+local Stock = {} -- place of the machine -> how many are left, as both PCs know
+local function Machines()
+  local out = {}
+  for _, m in ipairs(FindAllOf("BP_Vending_C") or {}) do
+    if m:IsValid() then local l = m:K2_GetActorLocation(); out[string.format("%.0f,%.0f", l.X, l.Y)] = m end
+  end
+  return out
+end
+local function FromMachine(i) -- the friend's own copy of a thing that falls off a car must not become a new one at the host's
+  for _, m in pairs(Machines()) do if Alive(m.SpawnedItem) and Same(m.SpawnedItem, i) then return true end end
+end
+local function Left(m)
+  local n
+  m.ParametersCurrent:ForEach(function(k, v) if k:get():ToString() == "Count" then n = v:get() end end)
+  return n
+end
+local function StockTick()
+  for at, m in pairs(Machines()) do
+    local n, i = Left(m), m.SpawnedItem
+    if n and Stock[at] and n < Stock[at] then Send("STOCK|" .. at .. "|" .. Stock[at] - n) end
+    Stock[at] = n
+    if Alive(i) and not No(i) and not i.InHand and not Parent(i) then Introduce(i, false) end -- at once: he may press again
+  end
+end
+local function OnStock(rest)
+  local at, sold = rest:match("^([^|]+)|(%d+)$")
+  local m = at and Machines()[at]
+  local n = m and Left(m)
+  if not n then return end
+  n = math.max(0, n - tonumber(sold))
+  Stock[at] = Stock[at] and math.max(0, Stock[at] - tonumber(sold))
+  m.ParametersCurrent:ForEach(function(k, v) if k:get():ToString() == "Count" then v:set(n) end end)
+end
+
+-- ---------- what the own player does ----------
+local function InHands()
+  local now, hero = {}, LocalHero()
+  for slot = 1, hero and #hero.ItemsInHand or 0 do
+    local i = hero.ItemsInHand[slot]
+    if Alive(i) then now[#now + 1] = i end
+  end
+  return now, hero
+end
+local function HandsTick()
+  local now, hero = InHands()
+  local held = {}
+  for _, i in ipairs(now) do
+    local no = No(i)
+    if not no then
+      local from = TakenOff(i)
+      if from then no = NewNo(); Register(i, no); Send("OFF|" .. no .. "|" .. from .. "|" .. Class(i))
+      elseif NetRole() == "server" or FromMachine(i) then no = Introduce(i, true) end -- of unknown origin: the host may have it still
+    elseif not Held[no] then
+      Bought[no], Selling[no] = Selling[no], nil
+      Tell("TAKE", no, NetRole() == "client" and tostring(Said[no] or 0))
+    end
+    if no then
+      held[no] = i
+      local condition = Held[no] and NetRole() == "client" and Condition(i)
+      if condition and condition ~= Told[no][2] then Told[no][2] = condition; Send("STATE|" .. no .. "|" .. condition) end
+    end
+  end
+  for no, i in pairs(Held) do
+    if not held[no] and Items[no] then
+      if not Alive(i) then Drop(no); Send("GONE|" .. no)
+      elseif Parent(i) and i.NowAttachedToSocket:ToString() ~= "None" and (NetRole() == "server" or PutOn(i)) then -- a part now
+        Send(NetRole() == "server" and "GONE|" .. no or "FITS|" .. no .. "|" .. PutOn(i))
+        i.ObjectId = ""; Drop(no)
+      else
+        local v = i:GetVelocity()
+        TellPut(no, string.format("%.0f,%.0f,%.0f", v.X, v.Y, v.Z))
+      end
+    end
+  end
+  Held = held
+  local grabbed = hero and hero.GrabbedItem
+  if Alive(grabbed) and No(grabbed) then
+    Hot[No(grabbed)] = os.time() + 3
+    if grabbed.StaticMesh:GetCollisionEnabled() == 1 then grabbed.StaticMesh:SetCollisionEnabled(3) end -- it was held, see Look
+  end
+end
+
+-- ---------- things in the bed ----------
+-- The game fastens them when somebody sits down at the wheel, but only on his PC. The same has to happen on the other one.
+local Fastened = {} -- cars where that was done here for the other player
+local function BedTick()
+  local other = NetRole() == "server" and "friend" or "host"
+  for key, car in pairs(Seats.CarsByKey()) do
+    local who = Seats.Driver(car)
+    if who == other then
+      if #car.LockedItems == 0 then car:LockTrunkItems(); Fastened[key] = true end
+    else
+      if Fastened[key] and not who then car:UnlockTrunkItems() end
+      Fastened[key] = nil
+    end
+  end
+end
+
+-- ---------- the round ----------
+local moves = {}
+local function Look(i, soon) -- has it moved or changed since both PCs knew it?
+  local no = No(i)
+  if not no or Held[no] or i.InHand or i.IsSelling or not Told[no] then return end
+  if Away[no] then -- it was in the bed when he took it: after the ride the game makes it solid again
+    if i.StaticMesh:GetCollisionEnabled() ~= 0 then Solid(i, false) end
+    return
+  end
+  if Parent(i) then -- rides in the bed; the host says afterwards where it is
+    Told[no] = NetRole() == "server" and { "0,0,0,0,0,0", "" } or { nil, Condition(i, Wheel[no]) }
+    return
+  end
+  -- the game shows only the chosen thing in the hands, and dropped in the middle of a change it stays invisible for ever
+  if i.bHidden then Solid(i, true); P("items: " .. no .. " lay there invisible, shown") end
+  if not Told[no][1] then Told[no][1] = Place(i); return end -- it has just come off the bed, the host will say where it is
+  local far, condition = Off(i, Told[no][1]), Condition(i, Wheel[no])
+  if NetRole() == "client" and not soon then
+    if far > 30 ^ 2 then -- moved here only: back to where the host has it, and held there as the game holds things in the bed of a car.
+      Move(i, Told[no][1]) -- a car that stands an inch lower here would throw it out again and again
+      i.StaticMesh:SetSimulatePhysics(false); i.StaticMesh:SetCollisionEnabled(1)
+    end
+    if condition ~= Told[no][2] then Told[no][2] = condition; Send("STATE|" .. no .. "|" .. condition) end -- he has poured from it
+    return
+  end
+  if far > 5 ^ 2 or condition ~= Told[no][2] then
+    Told[no] = { Place(i), condition }
+    moves[#moves + 1] = no .. "|" .. Told[no][1] .. "|" .. condition
+  end
+end
+local function RoundTick()
+  for no, till in pairs(Hot) do
+    local i = Items[no]
+    if os.time() > till or not Alive(i) then
+      Hot[no] = nil
+      if Alive(i) and not Away[no] and not Held[no] and not Parent(i) then -- the last word, whatever was said meanwhile. To the friend's the host answers with his own
+        Told[no] = { Place(i), Condition(i) }
+        moves[#moves + 1] = no .. "|" .. Told[no][1] .. "|" .. Told[no][2]
+      end
+    else Look(i, true) end
+  end
+  if #Queue == 0 then
+    for no, i in pairs(Items) do -- used up or taken apart without going through the hands
+      if Alive(i) then Gone[no] = nil
+      elseif Gone[no] then Drop(no); Send("GONE|" .. no)
+      else Gone[no] = true end
+    end
+    for _, i in ipairs(FindAllOf(CLASS) or {}) do Queue[#Queue + 1] = i end
+  else for _ = 1, 15 do -- a few at a time, a look at all of them would cost a frame
+    local i = table.remove(Queue)
+    if not i then break end
+    if Alive(i) then
+      if No(i) then Look(i)
+      elseif not Parent(i) and not i.InHand and (NetRole() == "server" or FromMachine(i)) then Introduce(i, false) end
+    end
+  end end
+  SendAll("MOVE|", moves); moves = {}
+end
+local rode = false
+local function WithTick() -- host: the friend's things sit on him; the friend is gone: they are laid down as soon as he stands on his feet
+  if #With == 0 then return end
+  local car, gone = Riding() ~= nil, #RemotePCs() == 0
+  for k = #With, 1, -1 do
+    local it = With[k]
+    local i = it.thing
+    if not Alive(i) then table.remove(With, k)
+    elseif (gone or it.back) and not car then
+      Hang(it); LetGo(i); Solid(i, true)
+      local no = No(i)
+      P("items: " .. (no or "?") .. " was the friend's, it lies by the host now")
+      if no and Away[no] then
+        Away[no] = nil
+        TellPut(no)
+      end
+    elseif car ~= rode or not Parent(i) then Solid(i, false); Hang(it) end -- the game may have torn it off: getting out, it sets free what was in the bed
+  end
+  rode = car
+end
+
+-- ---------- the same list on both PCs ----------
+local List = {} -- client: class -> { { number, place, away, condition } }
+local function SendList()
+  for _, it in ipairs(With) do it.back = true end -- he has nothing in his hands any more
+  Forget(); ready = true
+  world = LocalPC():GetFullName()
+  local by = {}
+  for _, i in ipairs(FindAllOf(CLASS) or {}) do
+    if Alive(i) and not IsPart(i) then
+      local no = NewNo()
+      Register(i, no)
+      if i.InHand then Held[no] = i end
+      for _, it in ipairs(With) do if Same(it.thing, i) then Away[no] = true end end
+      local class = Class(i)
+      by[class] = by[class] or {}
+      table.insert(by[class], no .. "~" .. Told[no][1] .. "~" .. ((i.InHand or Away[no]) and 1 or i.IsSelling and 2 or 0) .. "~" .. Told[no][2])
+    elseif Alive(i) and No(i) then i.ObjectId = "" -- put on a car while the friend was away
+    end
+  end
+  for class, all in pairs(by) do SendAll("LIST|" .. class .. "|", all) end
+  Send("LISTED|" .. count)
+  P("items: the friend gets the list, " .. count)
+end
+local function OnList(rest)
+  if NetRole() ~= "client" then return end
+  local class, all = rest:match("^([^|]+)|(.+)$")
+  List[class] = List[class] or {}
+  for no, place, away, condition in all:gmatch("([^~;]+)~([^~]+)~([012])~([^;]*)") do
+    table.insert(List[class], { no = no, place = place, away = away == "1", selling = away == "2", condition = condition })
+  end
+end
+local function OnListed(rest)
+  if NetRole() ~= "client" then return end
+  local total, new, own = 0, 0, {}
+  for _, l in pairs(List) do total = total + #l end
+  if total ~= tonumber(rest) then List = {}; asked = false; P("items: the list is not complete, once more"); return end
+  for _, i in ipairs(FindAllOf(CLASS) or {}) do
+    if Alive(i) and not IsPart(i) then
+      local c = Class(i)
+      own[c] = own[c] or {}
+      own[c][i] = Place(i)
+    end
+  end
+  for class, all in pairs(List) do
+    local pairsOf = {}
+    for _, want in ipairs(all) do
+      for i, place in pairs(own[class] or {}) do pairsOf[#pairsOf + 1] = { want, i, Far(want.place, place) } end
+    end
+    table.sort(pairsOf, function(a, b) return a[3] < b[3] end)
+    for _, p in ipairs(pairsOf) do -- the nearest ones belong together
+      if not p[1].item and own[class][p[2]] then p[1].item = p[2]; p[1].far = p[3]; own[class][p[2]] = nil end
+    end
+    for _, want in ipairs(all) do
+      local i = want.item
+      if not i then i = Create(class, want.place, want.condition); new = new + 1 end
+      if i then
+        i.ObjectId = want.no; Items[want.no] = i; Told[want.no] = { want.place, want.condition }; Wheel[want.no] = IsWheel(i)
+        if want.away then GiveAway(want.no)
+        elseif want.selling then
+          if i.InHand then OutOfHand(i) end
+          if not i.IsSelling then Move(i, want.place); OnShelf(i) end
+          Selling[want.no] = ShelfPrice(i)
+        else
+          OffShelf(i)
+          if i.InHand then OutOfHand(i) end
+          if want.far and want.far > 5 ^ 2 then Move(i, want.place) end
+          SetCondition(i, want.condition)
+        end
+      end
+    end
+  end
+  local extra = 0
+  for _, left in pairs(own) do for i in pairs(left) do
+    OffShelf(i); if i.InHand then OutOfHand(i) end
+    i:K2_DestroyActor(); extra = extra + 1
+  end end
+  List, Said, ready = {}, {}, true
+  P("items: " .. total .. " as at the host's, " .. new .. " made, " .. extra .. " removed")
+end
+
+-- ---------- what the other player does ----------
+local function PayBack(price) LocalPC().PlayerState:ChangeMoney(price, {}); P("items: money back, " .. price) end
+local function OnTake(rest)
+  local no, heard = rest:match("^([^|]+)|?(%d*)$")
+  local i = Items[no]
+  Heard(no)
+  if NetRole() == "server" and (not ready or not Alive(i) or Held[no] or i.InHand or tonumber(heard) ~= (Said[no] or 0)) then
+    Tell("NO", no, tostring((Said[no] or 0) + 1)) -- with the count: if ever a word got lost, they agree again. Both took it at once, the host has it or had it
+    if not ready or not Alive(i) or Away[no] then return end
+    if i.InHand then Held[no], Selling[no] = i, nil elseif not Held[no] then TellPut(no) end -- what he holds he is told when it is put down
+    return
+  end
+  if not ready or not Alive(i) or Held[no] then return end -- held: his NO is on its way
+  if Selling[no] and i.InHand and not i.IsSelling then PayBack(Selling[no]) end -- bought a moment ago, the host does not know of it
+  GiveAway(no)
+end
+local function OnNo(rest) -- client: somebody was faster
+  local no, count = rest:match("^([^|]+)|(%d+)$")
+  local i = Items[no]
+  Heard(no, count)
+  if NetRole() ~= "client" or not Alive(i) then return end
+  if Bought[no] then PayBack(Bought[no]) end
+  GiveAway(no); Bought[no] = nil
+end
+local function OnPut(rest)
+  local no, place, speed, condition = rest:match("^([^|]+)|([^|]+)|([^|]+)|(.*)$")
+  local i = no and Items[no]
+  if no then Heard(no) end
+  if not Alive(i) or Held[no] or not Away[no] then return end
+  Away[no] = nil
+  LetGo(i); Move(i, place); Solid(i, true); SetCondition(i, condition)
+  local v = Numbers(speed)
+  i.StaticMesh:SetPhysicsLinearVelocity(V(v[1], v[2], v[3]), false, FName("None"))
+  Told[no] = { place, condition }
+  if NetRole() == "server" then Hot[no] = os.time() + 5 end -- where it comes to rest is the host's word, and it comes when the friend listens again
+end
+local function OnMove(rest)
+  for no, place, condition in rest:gmatch("([^|;]+)|([^|;]+)|([^|;]*)") do
+    local i = Items[no]
+    local free = ready and Alive(i) and not Held[no] and not Away[no] and not (NetRole() == "client" and Hot[no])
+    if free and NetRole() == "client" and Parent(i) and not i.InHand and not IsPart(i) then i:K2_DetachFromActor(1, 1, 1) end -- fastened in the bed only here
+    if free and not Parent(i) then
+      Move(i, place); SetCondition(i, condition)
+      Told[no] = { place, condition }
+      if NetRole() == "server" then Hot[no] = os.time() + 5 end
+    end
+  end
+end
+local function OnState(rest) -- host: the friend has poured from it or into it
+  local no, condition = rest:match("^([^|]+)|(.*)$")
+  local i = no and Items[no]
+  if NetRole() ~= "server" or not Alive(i) or Held[no] then return end
+  SetCondition(i, condition)
+  Told[no][2] = condition
+end
+local function Again(no) -- host: the friend has lost it by mistake
+  local i = Items[no]
+  if not Alive(i) or Selling[no] then return end
+  Said[no] = nil
+  Send("NEW|" .. no .. "|" .. Class(i) .. "|" .. Place(i) .. "|" .. ((Held[no] or i.InHand) and 1 or 0) .. "|" .. Condition(i))
+end
+local function OnGone(no)
+  local i = Items[no]
+  if not i then return end
+  if NetRole() == "server" and not Away[no] then Again(no); return end -- only what he had in his hands may go
+  if NetRole() == "server" then P("items: the friend has used up " .. no .. " " .. (Alive(i) and i:GetFName():ToString() or "")) end
+  if Alive(i) then
+    if Held[no] then OutOfHand(i) end
+    i:K2_DestroyActor()
+  end
+  Drop(no)
+end
+local function OnNew(rest)
+  local no, class, place, held, condition = rest:match("^([^|]+)|([^|]+)|([^|]+)|([01])|(.*)$")
+  if not ready or not no or Items[no] then return end
+  local i = Create(class, place, condition)
+  if not i then return end
+  Register(i, no); Told[no], Said[no] = { place, condition }, nil
+  if held == "1" then GiveAway(no) end
+end
+
+local function OnFits(rest) -- host: the friend has put it on a car
+  local no, key, place = rest:match("^([^|]+)|([^|]+)|(.+)$")
+  local i, car = no and Items[no], key and Carriers()[key]
+  if car and place:find(">", 1, true) then car, place = Seats.Parts(car)[place:match("^[^>]+")], place:match("[^>]+$") end
+  if NetRole() ~= "server" or not Alive(i) then return end
+  if not Away[no] then Again(no); Seats.TellParts(); return end -- his TAKE came too late
+  if not car or Seats.Parts(car)[place] then -- the host was faster: a new thing for both, and the friend's car as it is here
+    P("items: " .. no .. " does not fit, it lies by the host")
+    for _, it in ipairs(With) do if Same(it.thing, i) then it.back = true end end
+    Seats.TellParts()
+  else
+    LetGo(i); Solid(i, true)
+    Seats.WithHostHands(function() i:AttachItem(car, nil, FName(place)); i:Loaded() end)
+  end
+  i.ObjectId = ""; Drop(no)
+end
+local function OnOff(rest) -- host: the friend has taken it off a car or a wheel
+  local no, key, place, class = rest:match("^([^|]+)|([^|]+)|([^|]+)|(.+)$")
+  local car = key and Carriers()[key]
+  if NetRole() ~= "server" or not ready then return end
+  local i = car and AllParts(car)[place]
+  if not i or Class(i) ~= class then Send("GONE|" .. no); Seats.TellParts(); return end -- the host was faster
+  Seats.WithHostHands(function() i:DetachItemFrom(); OutOfHand(i, Seats.OtherHero()) end)
+  Register(i, no); GiveAway(no)
+end
+
+local turn = 0
+local function Tick()
+  if cfg.SyncItems == false then return end
+  local role, pc = NetRole(), LocalPC()
+  if role == "standalone" or not pc then return end
+  if pc:GetFullName() ~= world then world = pc:GetFullName(); M.Forget(); return end
+  if role == "client" and not asked then
+    local settled, his = Seats.Settled()
+    calm = Placed() and settled and calm + (his and 1 or 0.2) or 0 -- his things come from the save only at the end of loading
+    if calm >= 28 then asked = os.time(); List = {}; Send("ITEMS") end
+  elseif role == "client" and not ready and os.time() - asked > 30 then asked = false -- something went wrong, once more
+  end
+  if not ready then return end
+  turn = turn + 1
+  if role == "server" then WithTick() end
+  if turn % 4 == 0 then BedTick() end
+  if role == "server" and #RemotePCs() == 0 then return end
+  HandsTick(); StockTick(); RoundTick()
+  if turn % 4 == 2 and role == "client" then RememberParts() end -- not in one turn with BedTick
+end
+
+function M.Forget() Forget(); List, With, Stock = {}, {}, {} end
+function M.Init(api)
+  P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, Placed, Seats, cfg = api.P, api.Safe, api.Send, api.NetRole, api.LocalPC, api.RemotePCs, api.LocalHero, api.Placed, api.Seats, api.cfg
+  api.On("ITEMS", function() if NetRole() == "server" and cfg.SyncItems ~= false then SendList() end end)
+  api.On("LIST", OnList); api.On("LISTED", OnListed); api.On("TAKE", OnTake); api.On("NO", OnNo); api.On("PUT", OnPut)
+  api.On("MOVE", OnMove); api.On("GONE", OnGone); api.On("NEW", OnNew); api.On("FITS", OnFits); api.On("OFF", OnOff); api.On("STOCK", OnStock); api.On("STATE", OnState)
+  api.GameLoop(250, function() Safe("items.tick", Tick) end)
+end
+
+return M

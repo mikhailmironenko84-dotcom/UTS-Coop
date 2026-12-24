@@ -1,0 +1,122 @@
+﻿UTS-Coop 0.9.3: UNDER the SAND for two players. Details
+=======================================================
+
+THE MAIN THINGS
+- Both players have the same mod version: 0.9.3. Never mix it with an old one (0.5.3): that damages the FRIEND's save.
+- "File 3" in the game menu is used by the mod. The HOST's world is downloaded there on the FRIEND's computer.
+  Do not keep an own world in "File 3".
+- The mod does not touch the FRIEND's own worlds in "File 1" and "File 2".
+- The progress is stored by the HOST. Every time the FRIEND joins, the FRIEND gets the HOST's world as it is now
+  and the FRIEND's own money.
+- If the HOST's game closes or crashes, both go back to the HOST's last save, the world and the FRIEND's money.
+
+INSTALLATION
+Both players run 1_INSTALL.bat with the game closed. A copy of the saves goes to Documents\UTS-Coop-backup.
+
+HOW THE HOST OPENS THE GAME
+1. Run HOST_1_firewall_for_VPN.cmd once (to play over a VPN).
+2. Turn on the VPN, start the game, load the world, wait half a minute.
+3. Press Ctrl+F5. The game saves and loads the world again, this is normal.
+4. The screen shows what the FRIEND has to type, for example: coop 26.1.2.3
+5. Wait for "The friend has joined."
+
+HOW THE FRIEND JOINS
+1. Turn on the VPN, start the game, stay in the MAIN MENU.
+2. Open the console with ~ (or F10) and type what the HOST has sent: coop 26.1.2.3
+   Several addresses are possible, with spaces: coop 26.1.2.3 100.70.1.2
+   The mod tries them in turn and remembers the one that worked.
+3. The world loads TWICE: first to download the HOST's world, then to play.
+   On a slow computer this takes up to three minutes. Do not press anything.
+4. The HOST sees "The friend has joined." and the FRIEND stands next to the HOST.
+Next time Ctrl+F9 in the main menu is enough.
+Connection lost: the mod brings the FRIEND back by itself, this can take up to five minutes. If not: Ctrl+F9.
+If the FRIEND was driving and disappeared, the car becomes free for the HOST after about a minute.
+
+THREE CASES
+A) Radmin VPN or Tailscale (the best option).
+   Both are in the same VPN network. The FRIEND types the HOST's VPN address: Radmin starts with 26., Tailscale with 100.
+B) The FRIEND uses zapret (a program that gets around internet blocking).
+   Usually it does no harm. If the address does not answer, add the HOST's address to the exceptions of zapret
+   (usually the file ipset-exclude.txt in the folder lists) or turn zapret off while playing.
+C) Without a VPN.
+   The HOST runs HOST_2_without_VPN.cmd and reads the warning: the port is opened to the whole internet.
+   The script tells the address for the FRIEND. If it mentions CGNAT, this option is impossible, use option A.
+   After playing: HOST_3_undo.cmd.
+
+KEYS
+Ctrl+F5  HOST: open the game for the FRIEND
+Ctrl+F9  FRIEND: join again
+G        take the passenger seat of the nearest car, or leave it
+V        talk (hold). The voice over Steam has not been tested, a call in Discord or Telegram is safer
+F6       write details to the log when something is wrong
+
+SHARED BY BOTH
+- Cars: place, driving, engine, fuel, wear, colour, lights, trailer. Either player can drive.
+- Doors of the house, light, TV, record player, car radio. (Doors in places along the road: see KNOWN ISSUES.)
+- Time of day: the HOST's clock counts. If the FRIEND sleeps, the clock goes back to the HOST's time.
+  If the HOST sleeps, the time moves for both.
+- The players see each other: standing, moving and in the car. The look comes from the FRIEND's own save
+  ("File 1" or "File 2").
+- Weather: the HOST's game chooses it for both.
+- Things: whatever one takes, puts down, throws or uses up, the other one sees. If both grab the same thing, the HOST gets it.
+- Shop and vending machine: a sold thing disappears for both, the buyer pays.
+- Car parts: either player can take them off and put them on.
+- "Restore the car" in the pause menu turns the car over for both, the one who pressed it pays.
+
+SEPARATE FOR EACH (not a bug)
+- Money, health, hunger, thirst, sleep and look. The FRIEND's money and needs are saved together with the HOST's world.
+  The first time in a world the FRIEND has 2500, as in a new game.
+- Things in the hands: the other player does not see what exactly is held. If the FRIEND leaves with things in the hands,
+  they are laid down next to the HOST (if the HOST is driving, as soon as the HOST gets out).
+- Car doors, hood and trunk: each player sees open only what that player has opened.
+
+RULES THAT PREVENT TROUBLE
+- The HOST drives the car through the tunnel to a new biome. The FRIEND rides along or stays near.
+  After the tunnel the FRIEND loses the connection for a moment and the world loads again, about a minute.
+  The FRIEND comes back without doing anything.
+- Do not take a second car along: it stays at home.
+- The HOST does not press Ctrl+F5 while the world is still loading.
+- The game itself saves the world only when loading, in a tunnel, on the way home and when leaving through the menu.
+  In a long session the HOST should press Ctrl+F5 once an hour. The world is saved and loaded again,
+  the FRIEND comes back after about a minute.
+- Cannot leave the driver's seat: a wall or a rock is right at the door. Drive a metre away.
+- When the FRIEND drives, the HOST's car takes less damage from a crash than the FRIEND sees.
+
+TEXTS ON THE SCREEN
+"The server is open, but no VPN is on": the HOST turns on the VPN and presses Ctrl+F5 again.
+"The firewall has no rule UTS-Coop" or "The firewall will not let the friend in": the HOST runs HOST_1_firewall_for_VPN.cmd.
+"You have no VPN address like the host's": the FRIEND turns on the same VPN and joins the same network.
+"The host's computer does not answer": check the address and the VPN on both sides, then try again anyway.
+"The host's computer is online, but the game on it is silent": Ctrl+F5 was not pressed or the HOST's firewall blocks it.
+"The host does not answer: ... UDP port 7777 is closed on the host's router": option C is not set up.
+"zapret is running": see case B.
+"Different mod versions": install the same version on both computers.
+"The world is still loading": wait a few seconds and press Ctrl+F5 again.
+"Could not join the host. Ctrl+F9: try again": read the reason below this line, fix it, press Ctrl+F9.
+"Connection to the host lost. Going back": do not press anything, wait up to five minutes.
+
+KNOWN ISSUES IN 0.9.3
+- Doors, and probably switches and TVs, in places along the road are not shared: one player opens a door,
+  for the other one it stays closed. The doors of the house are shared.
+- A player who crouches or sits on a chair just looks lower, the legs go into the ground.
+- A passenger holds the hands as if on a steering wheel.
+- On a bad connection, when the FRIEND drives and the HOST stands in the truck bed, the FRIEND may see the HOST tremble.
+- If the FRIEND comes back sooner than a minute after a crash, the old figure may still be there.
+- The in-game voice has not been tested.
+
+WHAT HAS BEEN TESTED
+Two copies of the game on one computer with a simulated bad connection, and one session of 45 minutes between
+two countries with two Steam accounts: no disconnects, a drive through a tunnel included.
+
+HOW TO REMOVE THE MOD
+1. Close the game and run 2_UNINSTALL.bat. The mod has not changed any files of the game itself.
+   Its small files utscoop_*.txt stay in %LOCALAPPDATA%\UnderTheSandREDUX\Saved, they can be deleted.
+2. The FRIEND's own world is intact: load "File 1" or "File 2" as before.
+3. If the FRIEND had an own world in "File 3": in the folder %LOCALAPPDATA%\UnderTheSandREDUX\Saved\SaveGames
+   delete UTSR_SaveSlot_3.sav and rename UTSR_SaveSlot_3.sav.bak to UTSR_SaveSlot_3.sav.
+   Steam Cloud may ask which version to keep: choose the one on the computer.
+4. The HOST runs HOST_3_undo.cmd: it removes the firewall rule and the port forwarding.
+
+HOW TO REPORT A PROBLEM
+Right after it happened, WITHOUT starting the game again (that erases the old log), run 3_COLLECT_LOG.bat.
+The files of both players and the approximate time are needed. The log contains the VPN addresses of the players.

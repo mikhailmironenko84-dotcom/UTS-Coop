@@ -1,0 +1,45 @@
+﻿UTS-Coop 0.9.3: UNDER the SAND for two players. Guide for the HOST
+==================================================================
+
+HOST is the player whose world is played. FRIEND is the player who joins.
+
+BEFORE THE FRIEND JOINS
+1. Close the game.
+2. Run 1_INSTALL.bat. It saves a copy of the saves to Documents\UTS-Coop-backup and installs the mod.
+   Wait for the lines "version 0.9.3" and "DONE".
+3. Run HOST_1_firewall_for_VPN.cmd once. It lets players in only from a VPN and the home network.
+4. Radmin VPN: create a network, give the name and the password to the FRIEND.
+   The FRIEND must appear in the list.
+5. Send the FRIEND the same archive. The FRIEND starts with FRIEND_GUIDE.txt.
+
+OPEN THE GAME
+1. Turn on Radmin, start the game, load the world. For the first time a new world in "File 2" is better
+   than the main one.
+2. Wait half a minute after loading. Do not press Ctrl+F5 earlier.
+3. Ctrl+F5. The game saves and loads the world once more.
+4. The lower left corner shows what the FRIEND has to type: coop 26.x.x.x. Send it to the FRIEND.
+   If it shows 192.168..., Radmin is off: turn it on and press Ctrl+F5 again.
+5. Wait for "The friend has joined."
+
+FIRST TEST, 10-15 MINUTES
+[ ] The FRIEND has joined
+[ ] Both players see each other, running and jumping without jerks
+[ ] A thing dropped by one player can be picked up by the other
+[ ] Shop: the thing disappears for both, only the buyer pays
+[ ] The HOST drives, the FRIEND is the passenger: the camera does not shake
+[ ] The FRIEND drives, the HOST is the passenger
+[ ] Weather and time are the same
+[ ] The FRIEND leaves to the menu, waits a minute and joins with Ctrl+F9: the money is the same
+[ ] The HOST presses Ctrl+F5: the FRIEND comes back without doing anything
+
+IF THE FRIEND CANNOT JOIN
+- Is the FRIEND online in Radmin? If not and zapret is used: turn zapret off, connect Radmin,
+  turn zapret on again.
+- Online, but cannot join: was HOST_1 run? Was Ctrl+F5 pressed? Do both have version 0.9.3?
+- Press Ctrl+F9 again after half a minute.
+- Radmin does not work at all: see the three cases in DETAILS.txt.
+
+IMPORTANT
+- The HOST drives through the tunnel.
+- Press Ctrl+F5 once an hour: the game itself saves the world rarely.
+- If the FRIEND's game crashed, the FRIEND should join no sooner than one minute later.

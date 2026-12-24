@@ -1,0 +1,680 @@
+-- UTSCoop seats (v0.5.4, experimental): car sync through the vehicle plugin's own netcode,
+-- friend can drive (car ownership handed to the friend), passenger seat on G, one driver at a time.
+local M = {}
+local P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, Placed, cfg
+local After -- v0.9.3: never ExecuteWithDelay, it runs beside the game thread and breaks the Lua state
+
+local Driving = {}      -- carClass -> "host" | "friend"
+local myCar = nil       -- the car this player drives now
+local swapping = false  -- moving from the driver's seat to the passenger's one
+local Seated = nil      -- local passenger state { car = carActor }
+local SeatedRemote = {} -- server: friend passenger { hero, car }
+
+local function GameLoop(ms, f) -- v0.5.1: runs on the game thread
+  if LoopInGameThreadWithDelay then LoopInGameThreadWithDelay(ms, f); return end
+  LoopAsync(ms, function() ExecuteInGameThread(f); return false end)
+end
+
+-- ---------- vector helpers ----------
+local function V(x, y, z) return { X = x, Y = y, Z = z } end
+local function dot(a, b) return a.X * b.X + a.Y * b.Y + a.Z * b.Z end
+local function sub(a, b) return V(a.X - b.X, a.Y - b.Y, a.Z - b.Z) end
+local function fmt(v) return string.format("%.1f,%.1f,%.1f", v.X, v.Y, v.Z) end
+local function parse(s) local x, y, z = s:match("^([^,]+),([^,]+),([^,]+)$"); return V(tonumber(x), tonumber(y), tonumber(z)) end
+
+local function ToLocal(car, world)
+  local d = sub(world, car:K2_GetActorLocation())
+  return V(dot(d, car:GetActorForwardVector()), dot(d, car:GetActorRightVector()), dot(d, car:GetActorUpVector()))
+end
+local function ToWorld(car, l)
+  local o, f, r, u = car:K2_GetActorLocation(), car:GetActorForwardVector(), car:GetActorRightVector(), car:GetActorUpVector()
+  return V(o.X + f.X * l.X + r.X * l.Y + u.X * l.Z, o.Y + f.Y * l.X + r.Y * l.Y + u.Y * l.Z, o.Z + f.Z * l.X + r.Z * l.Y + u.Z * l.Z)
+end
+
+local function CarKey(car) return car:GetClass():GetFName():ToString() end
+-- on the friend's PC only the host's cars count, his local copies are removed after joining
+local function Alive(car) return car:IsValid() and not car.bActorIsBeingDestroyed and (NetRole() == "server" or not car:HasAuthority()) end
+local function CarByKey(k) for _, c in ipairs(FindAllOf(k) or {}) do if Alive(c) then return c end end; return nil end
+
+local function NearestCar(hero, maxDist)
+  local best, bestD = nil, maxDist * maxDist
+  local hl = hero:K2_GetActorLocation()
+  for _, car in ipairs(FindAllOf("Vehicle_DemoBase_C") or {}) do
+    if Alive(car) then
+      local d = sub(car:K2_GetActorLocation(), hl)
+      local dd = dot(d, d)
+      if dd < bestD then best, bestD = car, dd end
+    end
+  end
+  return best
+end
+
+-- ---------- seat geometry ----------
+-- passenger point = driver camera mirrored across the car's centre line, minus eye height
+local function PassengerLocal(car, hero)
+  local cam = car.camInside
+  local l = ToLocal(car, cam:K2_GetComponentLocation())
+  local eye = 64.0
+  pcall(function() eye = hero.BaseEyeHeight end)
+  return V(l.X, -l.Y, l.Z - eye)
+end
+
+-- v0.9.3: the host would compare the place of the friend in the seat with his own copy of the car, which is always a bit ahead, and move him there for a frame
+local function Corrected(hero, on) hero.CharacterMovement.bIgnoreClientMovementErrorChecksAndCorrection = not on end
+local function AttachHero(hero, car, localPos)
+  hero:SetActorEnableCollision(false)
+  Corrected(hero, false)
+  pcall(function() hero.CharacterMovement:DisableMovement() end)
+  hero:K2_SetActorLocation(ToWorld(car, localPos), false, {}, true)
+  hero:K2_AttachToActor(car, FName("None"), 1, 1, 1, false) -- keep world
+end
+
+local function DetachHero(hero, worldPos)
+  hero:K2_DetachFromActor(1, 1, 1)
+  if worldPos then hero:K2_SetActorLocation(worldPos, false, {}, true) end
+  hero:SetActorEnableCollision(true)
+  Corrected(hero, true)
+  pcall(function() hero.CharacterMovement:SetMovementMode(1, 0) end) -- walking
+end
+
+local function ExitPoint(car)
+  -- right side of the car, 2.2 m from the centre, at car height + 1 m
+  local r = car:GetActorRightVector()
+  local o = car:K2_GetActorLocation()
+  return V(o.X + r.X * 220, o.Y + r.Y * 220, o.Z + 100)
+end
+
+-- ---------- car netcode (vehicle plugin) ----------
+-- v0.9.3: the game lets nobody out of a car while a person stands at its door, and says nothing. At the busy wheel the friend stands there himself: the host puts him back to where he got in.
+local DOOR, PAWN = "/Game/VehicleSystem/DemoAssets/Blueprints/Vehicle/DummyActor.DummyActor_C:Capsule_GEN_VARIABLE", 2 -- what the game tries the place with
+local function PeopleAtTheDoor()
+  local place = StaticFindObject(DOOR)
+  if place:IsValid() and place:GetCollisionResponseToChannel(PAWN) ~= 0 then place:SetCollisionResponseToChannel(PAWN, 0) end
+end
+
+function M.ConfigureCars()
+  PeopleAtTheDoor()
+  for _, car in ipairs(FindAllOf("Vehicle_DemoBase_C") or {}) do
+    if car:IsValid() then
+      if cfg.CarSync == "plugin" then
+        if not car.ReplicateMovement then
+          car.ReplicateMovement = true
+          pcall(function() car:SetShouldSyncWithServer(true) end)
+          if NetRole() == "server" and car.bReplicateMovement then car:SetReplicateMovement(false) end
+          P("seats: plugin car sync on " .. car:GetFName():ToString())
+        end
+      elseif NetRole() == "server" and not car.bReplicateMovement then
+        car:SetReplicateMovement(true)
+        P("seats: engine car sync on " .. car:GetFName():ToString())
+      end
+    end
+  end
+end
+
+-- ---------- passenger (G) ----------
+-- For a moment the host still sees the friend in the seat and puts him back there. Solid, he would push his copy of the car from inside.
+local VEHICLE = 6 -- collision channel
+local solid, passNo = nil, 0
+local function PassThroughCars(hero)
+  solid = solid or hero.CapsuleComponent:GetCollisionResponseToChannel(VEHICLE)
+  hero.CapsuleComponent:SetCollisionResponseToChannel(VEHICLE, 0)
+  passNo = passNo + 1
+  local no = passNo
+  After(3000, function() Safe("seats.solid", function()
+    if no ~= passNo then return end
+    if hero:IsValid() then hero.CapsuleComponent:SetCollisionResponseToChannel(VEHICLE, solid) end
+    solid = nil
+  end) end)
+end
+local function SitPassenger(car) -- car: this very one, however fast it drives; without it the nearest one
+  local hero = LocalHero(); if not hero then return end
+  if Seated then -- stand up
+    local car = Seated.car
+    if NetRole() == "client" then PassThroughCars(hero) end
+    DetachHero(hero, (car and car:IsValid()) and ExitPoint(car) or nil)
+    Send("PAX_OFF|" .. ((car and car:IsValid()) and fmt(ExitPoint(car)) or ""))
+    Seated = nil
+    P("seats: left passenger seat")
+    return
+  end
+  local okIn, inCar = pcall(function() return hero.ImInCar end)
+  if okIn and inCar and inCar:IsValid() then P("seats: already driving"); return end
+  local pawn = LocalPC().Pawn -- just out of the driver's seat: the game gives him his hero back a moment later and would let him fall out of this one
+  if pawn and pawn:IsValid() and pawn:GetAddress() ~= hero:GetAddress() then return end
+  car = car or NearestCar(hero, 450)
+  if not car then P("seats: no car within 4.5 m"); return end
+  local lp = PassengerLocal(car, hero)
+  AttachHero(hero, car, lp)
+  Seated = { car = car }
+  Send("PAX_ON|" .. CarKey(car) .. "|" .. fmt(lp))
+  P("seats: passenger in " .. CarKey(car))
+end
+
+function M.HostDrives() return myCar ~= nil and myCar:IsValid() and Driving[CarKey(myCar)] == "host" end
+
+-- server receives friend passenger requests (host's own attach replicates by itself)
+local function OnPaxOn(rest, fromPC)
+  if NetRole() ~= "server" or not fromPC then return end
+  local key, pos = rest:match("^([^|]+)|(.+)$")
+  local car, hero = CarByKey(key), fromPC.Pawn
+  if not car or not hero or not hero:IsValid() then return end
+  AttachHero(hero, car, parse(pos))
+  SeatedRemote[hero:GetAddress()] = { hero = hero, car = car }
+  P("seats: friend sits in " .. key)
+end
+local function OnPaxOff(rest, fromPC)
+  if NetRole() ~= "server" or not fromPC then return end
+  local hero = fromPC.Pawn; if not hero or not hero:IsValid() then return end
+  DetachHero(hero, rest ~= "" and parse(rest) or nil)
+  SeatedRemote[hero:GetAddress()] = nil
+  P("seats: friend left passenger seat")
+end
+
+-- ---------- driving ----------
+local function MyRole() return NetRole() == "server" and "host" or "friend" end
+
+-- The friend's controller has no right to possess a pawn, this gives him the car or his hero on his own PC.
+local function TakeControl(pawn) if NetRole() == "client" then LocalPC():ClientRestart(pawn) end end
+-- While the car has the friend's controller, his copy of it does not follow the host's one.
+local function LeaveControl(car)
+  if NetRole() ~= "client" then return end
+  local hero = LocalHero(); if hero then TakeControl(hero) end
+  car.Controller = nil
+end
+
+-- Server: whose PC simulates the car (nil = the host's one). The plugin asks for the pawn's PlayerState.
+-- Not Possess: UE4 destroys the pawn of a player who disconnects, that would be the host's car.
+local function GiveCar(car, pc)
+  car.PlayerState = pc and pc.PlayerState or nil
+  car:SetOwner(pc or LocalPC())
+  pcall(function() car:Multicast_ChangedOwner() end)
+end
+
+local function OnLocalEnter(car)
+  if Seated then -- v0.6.2: straight from the passenger seat. Not solid any more, he would fall under the world when he gets out
+    Seated = nil
+    local hero = LocalHero(); if hero then hero:SetActorEnableCollision(true) end
+  end
+  local key = CarKey(car)
+  local other = (MyRole() == "host") and "friend" or "host"
+  if Driving[key] == other then
+    -- someone already drives: step out of the driver seat and sit as passenger
+    if swapping then return end
+    swapping = true
+    P("seats: " .. other .. " is driving " .. key .. ", taking passenger seat")
+    After(300, function()
+      Safe("seats.swap", function()
+        if not car:IsValid() then swapping = false; return end -- another world meanwhile
+        car:ExitFromCar()
+        LeaveControl(car)
+        After(300, function()
+          swapping = false
+          -- the game let the host possess the car and leave it, the friend's right to drive went with that
+          if MyRole() == "host" and Driving[key] == "friend" and car:IsValid() then GiveCar(car, RemotePCs()[1]) end
+          Safe("seats.pax", function() if car:IsValid() then SitPassenger(car) end end)
+        end)
+      end)
+    end)
+    return
+  end
+  Driving[key] = MyRole()
+  Send("DRV_ON|" .. MyRole() .. "|" .. key)
+  TakeControl(car)
+  P("seats: I drive " .. key)
+end
+
+local function OnLocalExit(car)
+  local key = CarKey(car)
+  if Driving[key] ~= MyRole() then return end
+  Driving[key] = nil
+  LeaveControl(car)
+  local hero = LocalHero()
+  Send("DRV_OFF|" .. MyRole() .. "|" .. key .. "|" .. (hero and fmt(hero:K2_GetActorLocation()) or ""))
+  P("seats: I stopped driving " .. key)
+end
+
+local function OnDrvOn(rest, fromPC)
+  local who, key = rest:match("^([^|]+)|([^|]+)$")
+  if NetRole() == "server" and Driving[key] == "host" then Send("DRV_ON|host|" .. key); return end -- both sat down at once
+  Driving[key] = who
+  if who == "host" and myCar and myCar:IsValid() and CarKey(myCar) == key then OnLocalEnter(myCar); return end
+  P("seats: " .. who .. " drives " .. key)
+  if NetRole() == "server" and who == "friend" and fromPC then
+    local car, hero = CarByKey(key), fromPC.Pawn
+    if car and hero and hero:IsValid() then
+      GiveCar(car, fromPC)                       -- friend's PC simulates and sends the car state
+      AttachHero(hero, car, V(0, 0, 0))           -- keep friend's body in the car on the host, where the game puts a driver
+    end
+  end
+end
+
+local function OnDrvOff(rest, fromPC)
+  local who, key, pos = rest:match("^([^|]+)|([^|]+)|?(.*)$")
+  if Driving[key] == who then Driving[key] = nil end
+  P("seats: " .. who .. " stopped driving " .. key)
+  if NetRole() == "server" and who == "friend" and fromPC then
+    local car, hero = CarByKey(key), fromPC.Pawn
+    if car then GiveCar(car, nil) end
+    if hero and hero:IsValid() then DetachHero(hero, pos ~= "" and parse(pos) or nil) end
+  end
+end
+
+-- v0.5.4: the hero's state is read instead of hooks: after ExitFromCar the hook could not see the car any more
+local world = nil -- v0.5.5: the own PlayerController is new in every world, the role may stay the same
+local Poured = {} -- client: car -> the host's last word about the fuel; more than that in the tank is what the friend has poured in
+local Word = {} -- client: part -> the host's last word about its condition
+local Agreed = {} -- colour and lights of a car both PCs know; another value means that somebody here has changed it
+local AskAgain -- set below, with the parts
+function M.Forget() Driving, myCar, Seated, SeatedRemote, swapping, Poured, Word, Agreed = {}, nil, nil, {}, false, {}, {}, {}; AskAgain() end
+local function CheckWorld()
+  local pc = LocalPC()
+  if NetRole() == "standalone" or (pc and pc:GetFullName() ~= world) then
+    world = pc and pc:GetFullName()
+    M.Forget()
+  end
+end
+local function DriveTick()
+  CheckWorld()
+  local role = NetRole()
+  if role == "standalone" then return end
+  if role == "server" and #RemotePCs() == 0 then
+    for key, who in pairs(Driving) do
+      if who == "friend" then
+        Driving[key] = nil
+        local car = CarByKey(key); if car then GiveCar(car, nil) end
+        P("seats: friend is gone, " .. key .. " is free")
+      end
+    end
+  end
+  local hero = LocalHero()
+  local car = hero and hero.ImInCar
+  if not (car and car:IsValid()) then car = nil end
+  local before = myCar
+  myCar = car
+  if car and not before then OnLocalEnter(car)
+  elseif before and not car and before:IsValid() then OnLocalExit(before)
+  elseif car and role == "client" and Driving[CarKey(car)] == "friend" and not (car.Controller and car.Controller:IsValid()) then
+    TakeControl(car) -- the host sat down on the driver's seat for a moment, the engine took the car away from the friend
+  end
+end
+
+-- ---------- engine and fuel (v0.5.4) ----------
+-- The game burns fuel only on the host's PC and does not tell the friend how much is left or whether the engine runs.
+-- The host's car is the real one. The friend reports only what his own key has changed.
+local Told = {} -- server: car key -> last state sent
+local ticks = 0
+local Known = {} -- client: car (this very one, a new world has new ones) -> the host's last word about the engine
+local AskedAt = {} -- client: car key -> when the friend's key was reported
+local function MyKeyTurned(car, key)
+  local run, id = car.EngineRunning, car:GetFullName()
+  if Known[id] == nil or run == Known[id] then return false end
+  Known[id], AskedAt[key] = run, os.time()
+  Send("KEY|" .. key .. "|" .. (run and "1" or "0"))
+  return true
+end
+local function EngineTick()
+  local server = NetRole() == "server"
+  ticks = ticks + 1
+  if not server or #RemotePCs() == 0 or ticks % 5 == 0 then Told = {} end -- now and then everything again, in case it differs
+  if NetRole() ~= "client" then Known, AskedAt, Poured = {}, {}, {} end
+  if NetRole() == "standalone" or (server and #RemotePCs() == 0) then return end
+  for _, car in ipairs(FindAllOf("Vehicle_DemoBase_C") or {}) do
+    local tank = Alive(car) and car.refGasTank
+    if tank and tank:IsValid() then
+      local key = CarKey(car)
+      if server then
+        local state = (car.EngineRunning and "1|" or "0|") .. math.floor(tank.Fuel)
+        if Told[key] ~= state then Told[key] = state; Send("ENG|" .. key .. "|" .. state) end
+      else MyKeyTurned(car, key) end
+    end
+  end
+end
+local function OnEngine(rest)
+  if NetRole() ~= "client" then return end
+  local key, on, fuel = rest:match("^([^|]+)|([01])|(%d+)$")
+  local car = key and CarByKey(key)
+  if not car then return end
+  local tank = car.refGasTank
+  if tank and tank:IsValid() then
+    local id = car:GetFullName()
+    if Poured[id] and tank.Fuel > Poured[id] then Send("FILL|" .. key .. "|" .. math.floor(tank.Fuel - Poured[id])) end
+    tank.Fuel = tonumber(fuel); Poured[id] = tank.Fuel
+  end
+  if MyKeyTurned(car, key) or os.time() - (AskedAt[key] or 0) < 2 then return end -- sent before the host knew about the key
+  local run = on == "1"
+  Known[car:GetFullName()] = run
+  if car.EngineRunning ~= run then car:SetLocalEngineRunning(run) end
+end
+local function OnKey(rest)
+  if NetRole() ~= "server" then return end
+  local key, on = rest:match("^([^|]+)|([01])$")
+  local car = key and CarByKey(key)
+  if not car then return end
+  if car.EngineRunning ~= (on == "1") then car:SetLocalEngineRunning(on == "1") end
+end
+
+local function OnFill(rest)
+  if NetRole() ~= "server" then return end
+  local key, more = rest:match("^([^|]+)|(%d+)$")
+  local car = key and CarByKey(key)
+  if car then car.refGasTank:ChangeFuel(tonumber(more)) end
+end
+
+-- ---------- condition of the car's parts (v0.6.0) ----------
+-- Each PC wears and breaks its own copy of a part. The host's one counts; from the friend comes only what he has
+-- repaired or poured in, and that is always more than the host's last word.
+local CARE = { "Durability", "Oil", "Water" }
+local ITEM = "/Game/_ITEMS/__ITEM_Parent.__ITEM_Parent_C"
+local function Parts(car) -- place on the car -> part
+  local out, attached = {}, {}
+  car:GetAttachedActors(attached, true) -- 13 times faster than looking through all things of the world
+  for _, a in ipairs(attached) do
+    local item = a:get()
+    if item:IsValid() and item:IsA(ITEM) then
+      local place = item.NowAttachedToSocket:ToString()
+      if place ~= "None" then out[place] = item end
+    end
+  end
+  return out
+end
+local function Condition(item, what)
+  local value, zero, max, missing = {}, {}, {}, {}
+  item:GetParameterCurrent(what, value, zero, max, missing)
+  return (max.MaxValue or 0) > 0 and value.Value or nil
+end
+local function PartsTick()
+  if NetRole() ~= "client" then Word = {} end
+  if NetRole() ~= "server" or #RemotePCs() == 0 then return end
+  for _, car in ipairs(FindAllOf("Vehicle_DemoBase_C") or {}) do
+    if Alive(car) then
+      local out = {}
+      for place, item in pairs(Parts(car)) do
+        for _, what in ipairs(CARE) do
+          local now = Condition(item, what)
+          if now then out[#out + 1] = place .. ":" .. what .. "=" .. now end
+        end
+      end
+      if #out > 0 then Send("COND|" .. CarKey(car) .. "|" .. table.concat(out, ",")) end
+    end
+  end
+end
+local function OnCondition(rest)
+  if NetRole() ~= "client" then return end
+  local key, list = rest:match("^([^|]+)|(.+)$")
+  local car = key and CarByKey(key)
+  if not car then return end
+  local parts = Parts(car)
+  for place, what, said in list:gmatch("([^,:]+):(%a+)=(%d+)") do
+    local item = parts[place]
+    local now = item and Condition(item, what)
+    if now then
+      local id = item:GetFullName() .. what
+      if Word[id] and now > Word[id] then Send("MEND|" .. key .. "|" .. place .. "|" .. what .. "|" .. (now - Word[id])) end
+      said = tonumber(said); Word[id] = said
+      if now ~= said then item:SetParameterCurrent(what, said, false, 0) end
+    end
+  end
+end
+local function OnMend(rest)
+  if NetRole() ~= "server" then return end
+  local key, place, what, more = rest:match("^([^|]+)|([^|]+)|(%a+)|(%d+)$")
+  local car = key and CarByKey(key)
+  local item = car and Parts(car)[place]
+  if item then item:ChangeParameterCurrent(what, tonumber(more)) end
+end
+
+-- ---------- parts put on or taken off while playing (v0.6.1) ----------
+-- One way only, from the host to the friend: the friend's world is a copy that is thrown away, so nothing can double or
+-- vanish in the host's one. What the friend takes off or puts on himself stays on his PC.
+local Fitted = {}               -- host: car -> { place -> what }, what the friend has been told
+local askedParts, calm = false, 0 -- client: has asked for the whole list in this world; seconds since his own cars are gone
+AskAgain = function() askedParts, calm = false, 0 end
+local function HostHero() -- at the wheel the own hero is not controlled either, the car is
+  local me = LocalHero()
+  for _, h in ipairs(FindAllOf("BP_Hero_C") or {}) do
+    if h:IsValid() and not h.bActorIsBeingDestroyed and not h:IsLocallyControlled() and not (me and h:GetAddress() == me:GetAddress()) then return h end
+  end
+end
+-- The game passes a part through the hands of the hero: attaching empties the slot he has open, taking off fills it.
+-- While the mod does it, main.lua names the host's hero, whose hands are always empty on this PC.
+function M.WithHostHands(f)
+  M.Hands = HostHero()
+  local ok, e = pcall(f)
+  M.Hands = nil
+  if not ok then error(e, 0) end
+end
+local function Class(item) return item:GetClass():GetFullName():match("%S+$") end
+local function What(item) -- "class", for a wheel "class+place:class of the tire"
+  local on = {}
+  for place, thing in pairs(Parts(item)) do on[#on + 1] = "+" .. place .. ":" .. Class(thing) end
+  table.sort(on)
+  return Class(item) .. table.concat(on)
+end
+local function Remove(item)
+  for _, thing in pairs(Parts(item)) do thing:K2_DestroyActor() end
+  item:DetachItemFrom() -- the car forgets its engine or wheel here
+  item:K2_DestroyActor()
+end
+local function Put(owner, place, class)
+  local kind = StaticFindObject(class)
+  if not kind:IsValid() then LoadAsset(class:match("^[^.]+")); kind = StaticFindObject(class) end
+  if not kind:IsValid() then P("seats: no such part here: " .. class); return end
+  local l, game = owner:K2_GetActorLocation(), StaticFindObject("/Script/Engine.Default__GameplayStatics")
+  local at = { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Translation = V(l.X, l.Y, l.Z + 300), Scale3D = V(1, 1, 1) }
+  local item = game:BeginDeferredActorSpawnFromClass(owner, kind, at, 1, nil)
+  game:FinishSpawningActor(item, at)
+  item:AttachItem(owner, nil, FName(place)); item:Loaded() -- as the game itself does when it loads a save
+  return item
+end
+local function Dress(item, what) -- the tire on a wheel
+  local want = {}
+  for on, kind in what:gmatch("%+([^:]+):([^+]+)") do want[on] = kind end
+  for on, thing in pairs(Parts(item)) do if want[on] == Class(thing) then want[on] = nil else Remove(thing) end end
+  for on, kind in pairs(want) do Put(item, on, kind) end
+end
+local function Fit(car, place, what)
+  local class, item = what:match("^[^+]+"), Parts(car)[place]
+  if item and Class(item) ~= class then Remove(item); item = nil end
+  if not class then return end
+  item = item or Put(car, place, class)
+  if item then Dress(item, what) end
+end
+local function CarsByKey() -- two cars of one class have the same key, their parts are left alone
+  local out, seen = {}, {}
+  for _, car in ipairs(FindAllOf("Vehicle_DemoBase_C") or {}) do
+    if Alive(car) then
+      local key = CarKey(car)
+      out[key] = not seen[key] and car or nil
+      seen[key] = true
+    end
+  end
+  return out
+end
+local function FitTick()
+  if cfg.LiveParts == false then return end
+  if NetRole() == "server" and #RemotePCs() > 0 then
+    for key, car in pairs(CarsByKey()) do
+      local id, now = car:GetFullName(), {}
+      for place, item in pairs(Parts(car)) do now[place] = What(item) end
+      local was = Fitted[id] or now
+      Fitted[id] = now
+      for place in pairs(was) do if not now[place] then Send("PART|" .. key .. "|" .. place .. "|") end end
+      for place, what in pairs(now) do if was[place] ~= what then Send("PART|" .. key .. "|" .. place .. "|" .. what) end end
+    end
+  else
+    Fitted = {}
+    if NetRole() ~= "client" or askedParts then return end
+    local own, his = false, false
+    for _, car in ipairs(FindAllOf("Vehicle_DemoBase_C") or {}) do
+      if Alive(car) then his = true elseif car:IsValid() and not car.bActorIsBeingDestroyed then own = true end
+    end
+    calm = Placed() and his and not own and HostHero() and calm + 1 or 0 -- his own cars come only at the end of loading
+    if calm >= 5 then askedParts = true; Send("PARTS") end -- the host may have changed something while the friend was loading
+  end
+end
+local function Ready() -- while he is loading, or the host is too far away to be known here, the whole list comes later
+  if cfg.LiveParts == false or not askedParts then return false end
+  if not HostHero() then AskAgain() end
+  return askedParts
+end
+local function OnPart(rest)
+  if NetRole() ~= "client" or not Ready() then return end
+  local key, place, what = rest:match("^([^|]+)|([^|]+)|(.*)$")
+  local car = key and CarByKey(key)
+  if car then M.WithHostHands(function() Fit(car, place, what) end) end
+end
+local function OnParts(rest)
+  if NetRole() == "server" then
+    if cfg.LiveParts == false then return end
+    for key, car in pairs(CarsByKey()) do
+      local out = {}
+      for place, item in pairs(Parts(car)) do out[#out + 1] = place .. "=" .. What(item) end
+      Send("PARTS|" .. key .. "|" .. table.concat(out, ";"))
+    end
+    return
+  end
+  if not Ready() then return end
+  local key, all = rest:match("^([^|]+)|(.*)$")
+  local car = key and CarByKey(key)
+  if not car then return end
+  local want = {}
+  for place, what in all:gmatch("([^=;]+)=([^;]+)") do want[place] = what end
+  M.WithHostHands(function()
+    for place in pairs(Parts(car)) do if not want[place] then Fit(car, place, "") end end
+    for place, what in pairs(want) do Fit(car, place, what) end
+  end)
+end
+
+-- ---------- colour and lights of the car (v0.6.0) ----------
+local Shared = {}
+function Shared.PAINT(car, new)
+  local p = car.COMP_Painting
+  if not p or not p:IsValid() then return nil end
+  if new then
+    local r, g, b, a, metallic = new:match("^([^,]+),([^,]+),([^,]+),([^,]+),([^,]+)$")
+    if not metallic then return nil end
+    p:LoadColor({ R = tonumber(r), G = tonumber(g), B = tonumber(b), A = tonumber(a) }, tonumber(metallic))
+    p:ChangeGasTankColor()
+  end
+  local c = p.MyColor
+  return string.format("%.3f,%.3f,%.3f,%.3f,%.3f", c.R, c.G, c.B, c.A, p.MyMetallic)
+end
+function Shared.LIGHT(car, new)
+  if car.HeadlightOn == nil then return nil end
+  local function now() return tostring(car.HeadlightOn), tostring(car.AdditionalLightOn), tostring(car.BlinklightsIsOn) end
+  if new then
+    local head, more, blink = now()
+    local head2, more2, blink2 = new:match("^(%a+),(%a+),(%a+)$")
+    if not blink2 then return nil end
+    if head ~= head2 then car:SetHeadlight(head2 == "true") end
+    if more ~= more2 then car:SetAdditionalLight(more2 == "true") end
+    if blink ~= blink2 then car:SwitchBlinkLights() end
+  end
+  return table.concat({ now() }, ",")
+end
+local sharedTicks = 0
+local SaidAt = {} -- when this PC has sent its own change
+local function SharedTick()
+  CheckWorld()
+  local server = NetRole() == "server"
+  if NetRole() == "standalone" or (server and #RemotePCs() == 0) then Agreed = {}; return end
+  sharedTicks = sharedTicks + 1
+  local again = server and sharedTicks % 15 == 0 -- the host's word is repeated for a car that came late or had a flat battery
+  for _, car in ipairs(FindAllOf("Vehicle_DemoBase_C") or {}) do
+    for what, state in pairs(Shared) do
+      local now = Alive(car) and state(car)
+      local id = now and what .. car:GetFullName()
+      if now and (again or Agreed[id] ~= now) and (server or Agreed[id]) then Agreed[id], SaidAt[id] = now, os.time(); Send(what .. "|" .. CarKey(car) .. "|" .. now) end
+    end
+  end
+end
+local function OnShared(what, rest)
+  local key, new = rest:match("^([^|]+)|(.+)$")
+  local car = key and CarByKey(key)
+  local now = car and Shared[what](car)
+  if not now then return end
+  local id = what .. car:GetFullName()
+  -- the friend has just changed it himself: his word is about to go out, or the host said this before he heard it
+  if NetRole() == "client" and Agreed[id] and (Agreed[id] ~= now or os.time() - (SaidAt[id] or 0) < 3) then return end
+  if now ~= new then now = Shared[what](car, new) end
+  Agreed[id] = now
+end
+
+-- ---------- "restore the car" in the pause menu (v0.6.0) ----------
+-- On the friend's PC the button turns over only his own copy, so the host's car does the same.
+-- The button, not StartFixVehicle: the game itself calls that one at the friend after the host's car, without an end.
+local FIX = "/Game/_HUD/PauseMenu/WBP_PauseMenu.WBP_PauseMenu_C:BndEvt__WBP_PauseMenu_cbtnEvacuator_K2Node_ComponentBoundEvent_0_Clicked__DelegateSignature"
+local fixHooked = false
+local function HookFix() -- the menu's class is there only after a world is loaded
+  if fixHooked or not StaticFindObject(FIX):IsValid() then return end
+  fixHooked = true
+  RegisterHook(FIX, function()
+    if NetRole() ~= "client" then return end
+    After(300, function() Safe("seats.fix", function() -- the game may first move the car to a free place
+      local hero = LocalHero()
+      local car = hero and hero.LastCar
+      if not car or not car:IsValid() then return end
+      local key = CarKey(car)
+      if Driving[key] == "friend" then return end -- behind the wheel his copy is the real one
+      Send("FIX|" .. key .. "|" .. fmt(car:K2_GetActorLocation()) .. "|" .. string.format("%.0f", car:K2_GetActorRotation().Yaw))
+    end) end)
+  end)
+end
+local function OnFix(rest)
+  if NetRole() ~= "server" then return end
+  local key, pos, yaw = rest:match("^([^|]+)|([^|]+)|(%-?%d+)$")
+  local car = key and CarByKey(key)
+  if not car or Driving[key] == "host" then return end
+  local to = parse(pos)
+  local d = sub(car:K2_GetActorLocation(), to)
+  if dot(d, d) > 1000 ^ 2 then car:TeleportVehicle(to, { Pitch = 0, Yaw = tonumber(yaw), Roll = 0 }) end -- the game chose a free place near the tunnel
+  P("seats: the friend restores " .. key)
+  car:StartFixVehicle()
+  if car.MyTrailer and car.MyTrailer:IsValid() then car.Vehicle_Hitch:Unhitch() end -- the game's button does it too, but the friend's copy knows no trailer
+end
+
+function M.Driver(car) return Driving[CarKey(car)] end
+function M.OtherSeat(car) return -2 * ToLocal(car, car.camInside:K2_GetComponentLocation()).Y end -- from the driver's seat to the passenger's one, to the right
+
+function M.Settled() -- client: are his own cars gone, does he know one of the host's cars?
+  local his = false
+  for _, car in ipairs(FindAllOf("Vehicle_DemoBase_C") or {}) do
+    if Alive(car) then his = true elseif car:IsValid() and not car.bActorIsBeingDestroyed then return false, false end
+  end
+  return true, his
+end
+M.OtherHero, M.Parts, M.CarsByKey, M.What, M.Dress = HostHero, Parts, CarsByKey, What, Dress
+function M.TellParts() OnParts("") end -- host: the whole list once more
+function M.Tell() -- server: a friend who has just come in does not know who drives
+  Told = {}
+  for key, who in pairs(Driving) do if who == "host" then Send("DRV_ON|host|" .. key) end end
+end
+
+function M.Leave() -- true when the player was sitting in a car or on a chair
+  local me = LocalHero()
+  if me and me.ImSitting then me.NowRestPlace:Stand(); return true end
+  if Seated then SitPassenger(); return true end
+  if myCar and myCar:IsValid() then myCar:ExitFromCar(); return true end
+  return false
+end
+
+function M.Init(api)
+  After = api.After
+  P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, Placed, cfg = api.P, api.Safe, api.Send, api.NetRole, api.LocalPC, api.RemotePCs, api.LocalHero, api.Placed, api.cfg
+  api.On("PAX_ON", OnPaxOn); api.On("PAX_OFF", OnPaxOff)
+  api.On("ENG", OnEngine); api.On("KEY", OnKey); api.On("FILL", OnFill)
+  api.On("COND", OnCondition); api.On("MEND", OnMend); api.On("FIX", OnFix); api.On("PART", OnPart); api.On("PARTS", OnParts)
+  for what in pairs(Shared) do api.On(what, function(rest) OnShared(what, rest) end) end
+  api.On("DRV_ON", OnDrvOn); api.On("DRV_OFF", OnDrvOff)
+  GameLoop(3000, function()
+    if NetRole() ~= "standalone" then Safe("seats.cars", M.ConfigureCars) end
+  end)
+  GameLoop(250, function() Safe("seats.drive", DriveTick) end)
+  GameLoop(1000, function() Safe("seats.engine", EngineTick); Safe("seats.shared", SharedTick); Safe("seats.fit", FitTick) end)
+  GameLoop(3000, function() Safe("seats.parts", PartsTick); Safe("seats.hookfix", HookFix) end)
+  RegisterKeyBind(Key.G, function()
+    ExecuteInGameThread(function() if NetRole() ~= "standalone" then Safe("seats.G", SitPassenger) end end)
+  end)
+end
+
+return M
