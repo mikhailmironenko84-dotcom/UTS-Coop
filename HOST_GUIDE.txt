@@ -1,7 +1,8 @@
-﻿UTS-Coop 0.9.3: UNDER the SAND for two players. Guide for the HOST
-==================================================================
+﻿UTS-Coop 0.9.3: UNDER the SAND for two players. Guide for the host (n1shtyak69)
+===============================================================================
 
-HOST is the player whose world is played. FRIEND is the player who joins.
+n1shtyak69 is the host: the player whose world is played. FRIEND is the player who joins.
+If another player hosts, that player follows the steps for n1shtyak69.
 
 BEFORE THE FRIEND JOINS
 1. Close the game.
@@ -26,11 +27,11 @@ FIRST TEST, 10-15 MINUTES
 [ ] Both players see each other, running and jumping without jerks
 [ ] A thing dropped by one player can be picked up by the other
 [ ] Shop: the thing disappears for both, only the buyer pays
-[ ] The HOST drives, the FRIEND is the passenger: the camera does not shake
-[ ] The FRIEND drives, the HOST is the passenger
+[ ] n1shtyak69 drives, the FRIEND is the passenger: the camera does not shake
+[ ] The FRIEND drives, n1shtyak69 is the passenger
 [ ] Weather and time are the same
 [ ] The FRIEND leaves to the menu, waits a minute and joins with Ctrl+F9: the money is the same
-[ ] The HOST presses Ctrl+F5: the FRIEND comes back without doing anything
+[ ] n1shtyak69 presses Ctrl+F5: the FRIEND comes back without doing anything
 
 IF THE FRIEND CANNOT JOIN
 - Is the FRIEND online in Radmin? If not and zapret is used: turn zapret off, connect Radmin,
@@ -40,6 +41,6 @@ IF THE FRIEND CANNOT JOIN
 - Radmin does not work at all: see the three cases in DETAILS.txt.
 
 IMPORTANT
-- The HOST drives through the tunnel.
+- n1shtyak69 drives through the tunnel.
 - Press Ctrl+F5 once an hour: the game itself saves the world rarely.
 - If the FRIEND's game crashed, the FRIEND should join no sooner than one minute later.

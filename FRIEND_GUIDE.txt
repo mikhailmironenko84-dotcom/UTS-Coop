@@ -1,7 +1,8 @@
 ﻿UTS-Coop 0.9.3: UNDER the SAND for two players. Guide for the FRIEND
 ====================================================================
 
-HOST is the player whose world is played. FRIEND is the player who joins.
+n1shtyak69 is the host: the player whose world is played. FRIEND is the player who joins.
+If another player hosts, that player follows the steps for n1shtyak69.
 Both need the same mod version: 0.9.3. The installer replaces an older one (0.5).
 
 1. INSTALL (once, 2 minutes)
@@ -16,42 +17,42 @@ Both need the same mod version: 0.9.3. The installer replaces an older one (0.5)
 
 2. RADMIN VPN
    1) Install Radmin VPN from the official site radmin-vpn.com.
-   2) "Network", "Join network": the HOST gives the name and the password.
-   3) The HOST must appear in the list and be online.
+   2) "Network", "Join network": n1shtyak69 gives the name and the password.
+   3) n1shtyak69 must appear in the list and be online.
    If it hangs on "Connecting..." and zapret is used: turn zapret off completely,
    wait until Radmin is connected, then zapret can be turned on again.
 
 3. JOIN THE GAME
    1) Start the game through Steam and stay in the MAIN MENU.
-   2) Wait until the HOST says "ready" and sends the address.
+   2) Wait until n1shtyak69 says "ready" and sends the address.
    3) Press F10 (or ~), an input line appears at the bottom. Type, for example:
          coop 26.1.2.3
-      and press Enter. Use the address sent by the HOST.
+      and press Enter. Use the address sent by n1shtyak69.
    4) The world loads TWICE, up to three minutes. Do not press anything.
-   5) When the FRIEND stands next to the HOST, the game can begin.
+   5) When the FRIEND stands next to n1shtyak69, the game can begin.
    Next time Ctrl+F9 in the main menu is enough.
 
 4. KEYS
    G         take the passenger seat of the nearest car, or leave it
-   Ctrl+F9   join the HOST again (from the main menu)
+   Ctrl+F9   join n1shtyak69 again (from the main menu)
    F6        write details to the log when something is wrong
    The driver's seat works as usual, either player can drive.
    Talk over Discord or Telegram: the in-game voice has not been tested.
 
 5. GOOD TO KNOW
-   - "File 3" in the menu is used by the mod: the HOST's world is downloaded there.
+   - "File 3" in the menu is used by the mod: n1shtyak69's world is downloaded there.
      Do not keep an own world in it. The mod does not touch "File 1" and "File 2".
    - The world, things, shop, weather and car are shared. Money, health and hunger are separate,
      the first time the FRIEND has 2500.
-   - The HOST drives through the tunnel to a new biome. The world loads again, about a minute,
+   - n1shtyak69 drives through the tunnel to a new biome. The world loads again, about a minute,
      and the FRIEND comes back without doing anything.
    - Connection lost: do not press anything, the mod reconnects by itself, this can take up to five minutes.
      If it does not work: Ctrl+F9 in the main menu.
    - The FRIEND's game crashed: start it again and join no sooner than one minute later.
 
 6. CANNOT JOIN
-   Wait half a minute and press Ctrl+F9 again. If it does not help, send the HOST a photo of the text
-   in the lower left corner. If it says that the host's computer does not answer, but the HOST is online
+   Wait half a minute and press Ctrl+F9 again. If it does not help, send n1shtyak69 a photo of the text
+   in the lower left corner. If it says that the host's computer does not answer, but n1shtyak69 is online
    in Radmin, try again anyway: Windows often simply ignores this kind of check.
 
 7. IF SOMETHING BREAKS
