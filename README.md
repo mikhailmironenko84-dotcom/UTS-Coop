@@ -1,58 +1,83 @@
 # UTS-Coop
 
-Two-player co-op mod for **UNDER the SAND**. Version 0.10.1, a test version.
+A co-op mod that lets **two players** travel through **UNDER the SAND** together, in one world and in one car.
 
-Runs on [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) as Lua scripts. No game file is changed. Unofficial, not connected with the developer of the game. Both players need their own copy of the game on Steam.
+The game itself is made for one player. With the mod one player opens their world and the other one joins it over the internet. From then on both see each other, drive the same car, open the same doors, pick up the same things and shop in the same store.
 
-**[Download UTS-Coop_v0.10.1_EN.zip](download/UTS-Coop_v0.10.1_EN.zip?raw=true)**: the same archive for both players.
+**[Download UTS-Coop_v0.10.1_EN.zip](download/UTS-Coop_v0.10.1_EN.zip?raw=true)**: the same archive for both players. Version 0.10.1, a test version.
 
-## What works
+Unofficial, not connected with the developer of the game. Both players need their own copy of the game on Steam.
+
+## How it works
+
+There are two roles. Any player can take either of them.
+
+- **HOST**: the player whose world is played. The progress is stored in the HOST's save.
+- **FRIEND**: the player who joins the HOST.
+
+1. The HOST loads a world and opens it with one key.
+2. The FRIEND types the address of the HOST. The mod sends the HOST's world to the FRIEND and loads it there.
+3. While they play, the two games tell each other what each player does: moving, driving, doors, things, car parts.
+4. Where only one answer is possible, the HOST's game decides: the weather, the time of day, or who gets a thing that both grab at once.
+5. If the connection breaks, the mod brings the FRIEND back by itself.
+
+The two computers are connected directly, usually through a VPN such as Radmin VPN. No separate game server is needed.
+
+Technically the mod is a set of Lua scripts that run on [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS). No file of the game itself is changed.
+
+## What is shared
 
 | Shared by both | Separate for each |
 |---|---|
-| World, car, things, shop, vending machines | Money, health, hunger, thirst, sleep |
-| Weather and time of day | Look of the character |
-| Car parts, fuel, wear | Things in the hands |
-| Doors, light, TV, drawers, containers | |
+| World, places along the road | Money |
+| Car: driving, engine, fuel, wear, lights, trailer | Health, hunger, thirst, sleep |
+| Car parts: either player can take them off and put them on | Look of the character |
+| Things: taken, dropped, thrown, used up | Things in the hands |
+| Shop and vending machines: the buyer pays | Car doors, hood and trunk |
+| Doors, drawers, light, TV, containers | |
+| Weather and time of day | |
 
-- Both players see each other, either one can drive, the other one rides along.
-- The tunnel to the next biome works, the friend comes back without doing anything.
-- A short loss of the connection is waited out. After a longer one, a crash or a restart of the host's game the friend comes back automatically, for up to 15 minutes.
-- Players with different versions of the mod get a message, no save is damaged.
+Either player can drive, the other one rides along as a passenger. In a new world the FRIEND starts with 2500, as in a new game. The FRIEND's money and needs are stored together with the HOST's world.
 
 ## Quick start
 
-n1shtyak69 is the host: the player whose world is played. If another player hosts, that player follows the steps for n1shtyak69.
+1. **Both:** close the game, extract the whole archive, run `1_INSTALL.bat`. It makes a copy of the saves first.
+2. **HOST:** run `HOST_1_firewall_for_VPN.cmd` once, also after an update from an older version.
+3. **Both:** join one Radmin VPN network. `CHECK_NETWORK.cmd` changes nothing and says what is still missing.
+4. **HOST:** load a world, wait half a minute, press **Ctrl+F5**. The screen shows a line like `coop 26.1.2.3`. Send it to the FRIEND.
+5. **FRIEND:** stay in the main menu, press **F10**, type that line, press Enter. The world loads twice, this takes up to three minutes.
 
-1. Both players: close the game, extract the archive, run `1_INSTALL.bat`. It saves a copy of the saves first.
-2. n1shtyak69: run `HOST_1_firewall_for_VPN.cmd` once, also after an update from an older version.
-3. Both players join one Radmin VPN network. `CHECK_NETWORK.cmd` tells each of them what is still missing.
-4. n1shtyak69: load a world, wait half a minute, press **Ctrl+F5**. The screen shows a line like `coop 26.1.2.3`.
-5. FRIEND: in the main menu press **F10**, type that line, press Enter. The world loads twice, up to three minutes.
+Next time **Ctrl+F9** in the main menu is enough for the FRIEND.
 
-Guides: [n1shtyak69](HOST_GUIDE.txt), [FRIEND](FRIEND_GUIDE.txt), [details and texts on the screen](DETAILS.txt).
+Step by step: [guide for the HOST](HOST_GUIDE.txt), [guide for the FRIEND](FRIEND_GUIDE.txt), [details and all texts on the screen](DETAILS.txt).
 
-| Key | What it does |
-|---|---|
-| Ctrl+F5 | n1shtyak69: open the game |
-| Ctrl+F9 | FRIEND: join again |
-| G | passenger seat, in and out |
-| F6 | write details to the log |
+| Key | Who | What it does |
+|---|---|---|
+| Ctrl+F5 | HOST | open the game for the FRIEND, save the world |
+| Ctrl+F9 | FRIEND | join again |
+| G | both | take or leave the passenger seat |
+| F6 | both | write details to the log |
 
 ## Good to know
 
-- "File 3" in the menu is used by the mod: the host's world is downloaded there. Do not keep an own world in it.
-- Both players need the same version of the mod.
-- `HOST_2_without_VPN.cmd` opens a port to the internet, for the friend's address only or for everybody. Run it only when no VPN works, and `HOST_3_undo.cmd` afterwards.
+- Both players need the same version of the mod. With different versions the mod shows a message.
+- On the FRIEND's computer "File 3" in the menu is used for the HOST's world. Do not keep an own world there. "File 1" and "File 2" are not touched.
+- The HOST drives through the tunnel to a new biome. The world loads again and the FRIEND comes back without doing anything.
+- Take only one car along, a second one stays at home.
+- The game itself saves the world rarely. In a long session the HOST presses Ctrl+F5 once an hour.
+- After a lost connection, a crash or a restart of the HOST's game the mod tries to bring the FRIEND back for up to 15 minutes.
+- `HOST_2_without_VPN.cmd` opens a port to the internet, for the FRIEND's address only or for everybody. Run it only when no VPN works, and `HOST_3_undo.cmd` after playing.
 - Texts in Russian: `Language = "ru"` in `ue4ss/Mods/UTSCoop/Scripts/config.lua`.
 
 ## Known issues
 
 - A crouching or sitting player just looks lower, the legs go into the ground.
-- Version 0.10.1 has been tested in two copies of the game on one computer, not yet between two homes.
 - The in-game voice has not been tested. Use Discord or Telegram.
+- Version 0.10.1 has been tested in two copies of the game on one computer with a simulated bad connection. Between two homes only 0.9.3 has been played so far: one session of about 45 minutes over Radmin VPN.
 
-## Changes since 0.9.3
+Something went wrong: leave the game and, without starting it again, run `3_COLLECT_LOG.bat`. The log contains the VPN addresses of the players.
+
+## New in 0.10.1
 
 - The figures of the players no longer fall apart after some minutes on foot.
 - Doors, light, TV, drawers and containers along the road are shared.
@@ -60,7 +85,7 @@ Guides: [n1shtyak69](HOST_GUIDE.txt), [FRIEND](FRIEND_GUIDE.txt), [details and t
 
 ## Remove
 
-Run `2_UNINSTALL.bat`. The saves stay as they are. The host also runs `HOST_3_undo.cmd`.
+Close the game and run `2_UNINSTALL.bat`. The saves stay as they are. The HOST also runs `HOST_3_undo.cmd`.
 
 ## Credits
 
