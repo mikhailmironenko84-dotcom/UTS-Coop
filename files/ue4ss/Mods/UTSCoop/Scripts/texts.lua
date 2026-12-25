@@ -1,0 +1,61 @@
+-- UTSCoop: the texts on the screen in other languages. The key is the Russian text in main.lua, "\n" is a new line, %s is a name or a number.
+return {
+  en = {
+    ["Чтобы попасть в новый биом, хост должен сам сесть за руль."] =
+      "To enter the next biome, the host must drive the car.",
+    ["Связь с хостом потеряна. Возвращаюсь к нему."] =
+      "Connection to the host lost. Going back.",
+    ["Мир ещё загружается. Нажмите Ctrl+F5 через несколько секунд."] =
+      "The world is still loading. Press Ctrl+F5 in a few seconds.",
+    ["Пример: coop 26.1.2.3"] =
+      "Example: coop 26.1.2.3",
+    ["Сервер открыт, но VPN не включён: другу некуда подключаться."] =
+      "The server is open, but no VPN is on: the friend has no address to connect to.",
+    ["Сервер открыт. Друг вводит в консоли: coop "] =
+      "The server is open. The friend types in the console: coop ",
+    ["\nVPN не включён: этот адрес годится только внутри одной домашней сети."] =
+      "\nNo VPN is on: this address works only inside one home network.",
+    ["\nВ брандмауэре нет правила UTS-Coop, друг может не войти."] =
+      "\nThe firewall has no rule UTS-Coop, the friend may not get in.",
+    ["\nБрандмауэр не пустит друга по адресу "] =
+      "\nThe firewall will not let the friend in at ",
+    ["Порт игры 7777 занят программой "] =
+      "The game port 7777 is taken by ",
+    [", друг не войдёт.\nЗакройте её и нажмите Ctrl+F5 ещё раз."] =
+      ", the friend cannot join.\nClose that program and press Ctrl+F5 again.",
+    ["Не удалось войти к хосту. Ctrl+F9: ещё раз.\n"] =
+      "Could not join the host. Ctrl+F9: try again.\n",
+    ["У вас нет адреса VPN, как у хоста ("] =
+      "You have no VPN address like the host's (",
+    ["). Включите VPN и войдите в его сеть."] =
+      "). Turn on the VPN and join its network.",
+    ["Хост не отвечает: он не нажал Ctrl+F5 или порт UDP 7777 закрыт на его роутере."] =
+      "The host does not answer: Ctrl+F5 was not pressed, or UDP port 7777 is closed on the host's router.",
+    ["Компьютер хоста не отвечает. Проверьте адрес и VPN у обоих.\nWindows иногда просто не отвечает на такую проверку, попробуйте ещё раз: Ctrl+F9."] =
+      "The host's computer does not answer. Check the address and the VPN on both sides.\nSometimes Windows just does not answer this check, try again: Ctrl+F9.",
+    ["Компьютер хоста на связи, но игра на нём молчит: хост не нажал Ctrl+F5 или мешает его брандмауэр."] =
+      "The host's computer is online, but the game on it is silent: Ctrl+F5 was not pressed, or the firewall blocks it.",
+    ["\nРаботает zapret: если связи не будет, добавьте адрес хоста в его исключения."] =
+      "\nzapret is running: if there is no connection, add the host's address to its exceptions.",
+    ["Загружаю мир хоста. Игра загрузит его дважды."] =
+      "Loading the host's world. The game will load it twice.",
+    ["Мир хоста пришёл повреждённым. Ctrl+F9: ещё раз."] =
+      "The host's world arrived damaged. Ctrl+F9: try again.",
+    ["Разные версии мода: у %s %s, у вас %s. Поставьте обоим одну и ту же."] =
+      "Different mod versions: %s has %s, you have %s. Install the same one for both players.",
+    ["У хоста уже играет другой друг. Мод рассчитан на двоих."] =
+      "The host already plays with another friend. The mod is made for two.",
+    ["друга"] =
+      "the friend",
+    ["хоста"] =
+      "the host",
+    ["Друг подключился."] =
+      "The friend has joined.",
+    ["Нет ответа от хоста "] =
+      "No answer from the host for ",
+    ["Нет ответа от друга "] =
+      "No answer from the friend for ",
+    [" с"] =
+      " s",
+  },
+}

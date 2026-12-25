@@ -13,11 +13,25 @@ if (-not $admin) {
     return
 }
 $ErrorActionPreference = 'Stop'
+$mark = ' [UTS-Coop: turned off]'
+function Get-GameBlockRules {
+    foreach ($f in Get-NetFirewallApplicationFilter | Where-Object { $_.Program -like '*\UnderTheSandREDUX-Win64-Shipping.exe' }) {
+        Get-NetFirewallRule -AssociatedNetFirewallApplicationFilter $f | Where-Object { "$($_.Direction)" -eq 'Inbound' -and "$($_.Action)" -eq 'Block' }
+    }
+}
 try {
     $old = @(Get-NetFirewallRule -DisplayName 'UTS-Coop' -ErrorAction SilentlyContinue)
     foreach ($r in $old) { Remove-NetFirewallRule -Name $r.Name }
     Write-Host "Firewall: UTS-Coop rules removed: $($old.Count)." -ForegroundColor Green
 } catch { Write-Host "Firewall: it did not work: $_" -ForegroundColor Red }
+try {
+    $back = @(Get-GameBlockRules | Where-Object { "$($_.Description)".EndsWith($mark) })
+    foreach ($r in $back) {
+        Set-NetFirewallRule -Name $r.Name -Enabled True
+        try { Set-NetFirewallRule -Name $r.Name -Description ("$($r.Description)".Substring(0, "$($r.Description)".Length - $mark.Length)) } catch { } # Windows may refuse an empty text; the rule works again all the same
+    }
+    if ($back.Count -gt 0) { Write-Host "Firewall: blocking rules of the game turned on again: $($back.Count)." -ForegroundColor Green }
+} catch { Write-Host "Blocking rules: it did not work: $_" -ForegroundColor Red }
 try {
     $maps = (New-Object -ComObject HNetCfg.NATUPnP).StaticPortMappingCollection
     $map = $null

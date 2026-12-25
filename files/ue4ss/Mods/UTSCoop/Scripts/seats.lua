@@ -1,7 +1,7 @@
 -- UTSCoop seats (v0.5.4, experimental): car sync through the vehicle plugin's own netcode,
 -- friend can drive (car ownership handed to the friend), passenger seat on G, one driver at a time.
 local M = {}
-local P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, Placed, cfg
+local P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, FriendHero, Placed, cfg
 local After -- v0.9.3: never ExecuteWithDelay, it runs beside the game thread and breaks the Lua state
 
 local Driving = {}      -- carClass -> "host" | "friend"
@@ -106,6 +106,24 @@ function M.ConfigureCars()
       elseif NetRole() == "server" and not car.bReplicateMovement then
         car:SetReplicateMovement(true)
         P("seats: engine car sync on " .. car:GetFName():ToString())
+      end
+    end
+  end
+end
+
+-- v0.10.0: the driver's PC repeats "the car stands" 20 times a second until the host confirms it, each time as a reliable message.
+-- When the confirmations do not arrive, 256 of them are there after 13 s and the engine closes the connection.
+-- Only the car that the friend drives: a parked one that is switched off and on forgets where it stands at the host.
+local Silent = {} -- friend: cars that say nothing now
+function M.CarsTalk(on)
+  if cfg.CarSync ~= "plugin" then return end
+  for _, car in ipairs(FindAllOf("Vehicle_DemoBase_C") or {}) do
+    if car:IsValid() then
+      local key, mine = car:GetAddress(), Driving[CarKey(car)] == "friend"
+      if not on and mine and not Silent[key] then Silent[key] = true; car:SetShouldSyncWithServer(false)
+      elseif on and Silent[key] then
+        Silent[key] = nil; car:SetShouldSyncWithServer(true)
+        if not mine then car:OnRep_RestState() end -- he has got out meanwhile: back to where it stands at the host
       end
     end
   end
@@ -265,7 +283,7 @@ local Poured = {} -- client: car -> the host's last word about the fuel; more th
 local Word = {} -- client: part -> the host's last word about its condition
 local Agreed = {} -- colour and lights of a car both PCs know; another value means that somebody here has changed it
 local AskAgain -- set below, with the parts
-function M.Forget() Driving, myCar, Seated, SeatedRemote, swapping, Poured, Word, Agreed = {}, nil, nil, {}, false, {}, {}, {}; AskAgain() end
+function M.Forget() Driving, myCar, Seated, SeatedRemote, swapping, Poured, Word, Agreed, Silent = {}, nil, nil, {}, false, {}, {}, {}, {}; AskAgain() end
 local function CheckWorld()
   local pc = LocalPC()
   if NetRole() == "standalone" or (pc and pc:GetFullName() ~= world) then
@@ -430,6 +448,7 @@ local Fitted = {}               -- host: car -> { place -> what }, what the frie
 local askedParts, calm = false, 0 -- client: has asked for the whole list in this world; seconds since his own cars are gone
 AskAgain = function() askedParts, calm = false, 0 end
 local function HostHero() -- at the wheel the own hero is not controlled either, the car is
+  if NetRole() == "server" then return FriendHero() end -- v0.10.0: not the hero of a dead connection
   local me = LocalHero()
   for _, h in ipairs(FindAllOf("BP_Hero_C") or {}) do
     if h:IsValid() and not h.bActorIsBeingDestroyed and not h:IsLocallyControlled() and not (me and h:GetAddress() == me:GetAddress()) then return h end
@@ -660,7 +679,7 @@ end
 
 function M.Init(api)
   After = api.After
-  P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, Placed, cfg = api.P, api.Safe, api.Send, api.NetRole, api.LocalPC, api.RemotePCs, api.LocalHero, api.Placed, api.cfg
+  P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, FriendHero, Placed, cfg = api.P, api.Safe, api.Send, api.NetRole, api.LocalPC, api.RemotePCs, api.LocalHero, api.FriendHero, api.Placed, api.cfg
   api.On("PAX_ON", OnPaxOn); api.On("PAX_OFF", OnPaxOff)
   api.On("ENG", OnEngine); api.On("KEY", OnKey); api.On("FILL", OnFill)
   api.On("COND", OnCondition); api.On("MEND", OnMend); api.On("FIX", OnFix); api.On("PART", OnPart); api.On("PARTS", OnParts)

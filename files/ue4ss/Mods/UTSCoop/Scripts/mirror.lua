@@ -1,6 +1,9 @@
 -- UTSCoop mirror: world interactions (doors, switches, TV, radio, containers, car parts)
--- run on BOTH machines. Each side executes its own action locally and sends it to the other side.
+-- run on BOTH machines. Each side executes its own action locally and tells the other side.
 -- Items are NOT mirrored here (picking up would duplicate into both players' hands).
+-- v0.9.4: things of the world are found by their place. The engine numbers the loaded levels on each PC on its own
+-- (PLACE_15_LevelInstance_73), so names differ. And the state is told, not the click: a door that was already open when the
+-- friend came in would be the wrong way round for ever.
 local M = {}
 
 -- The ignition is not here: seats.lua sends the state of the engine.
@@ -18,7 +21,7 @@ local CLASSES = {
 }
 local FUNCS = { "DoInteract", "DoInteractStart", "DoInteractEnd", "DoInteractCancel" }
 
-local P, Safe, Send = nil, nil, nil
+local P, Safe, Send, After, NetRole, LocalPC, Placed
 local Registered = {}
 local Mirroring = false
 
@@ -27,73 +30,81 @@ local function GameLoop(ms, f) -- v0.5.1: runs on the game thread
   LoopAsync(ms, function() ExecuteInGameThread(f); return false end)
 end
 
--- ----- stable actor keys (same on host and friend) -----
+-- ----- things in a car: the car moves, so by the name of the part -----
 local function Name(o) return o:GetFName():ToString() end
-
-local function OwnerSpawnerOfLevel(level)
-  local spawners = FindAllOf("BP_ChunkSpawner_C") or {}
-  for _, sp in ipairs(spawners) do
-    if sp:IsValid() then
-      local ok1, lv1 = pcall(function() return sp.refLevel:GetLoadedLevel() end)
-      if ok1 and lv1 and lv1:IsValid() and lv1:GetAddress() == level:GetAddress() then return "CH", Name(sp) end
-      local ok2, lv2 = pcall(function() return sp.refPlace:GetLoadedLevel() end)
-      if ok2 and lv2 and lv2:IsValid() and lv2:GetAddress() == level:GetAddress() then return "PL", Name(sp) end
-    end
-  end
-  return nil
-end
-
-function M.KeyOf(actor)
+local function CarOf(actor) -- the car or trailer that this thing is a part of
   local parent = actor:GetParentActor()
-  if parent and parent:IsValid() then
-    local pc = actor:GetParentComponent()
-    return "CA|" .. parent:GetClass():GetFName():ToString() .. "|" .. Name(pc)
+  if not (parent and parent:IsValid()) then return nil end
+  for _, class in ipairs({ "Vehicle_DemoBase_C", "Vehicle_Demo_TrailerBase_C" }) do
+    for _, car in ipairs(FindAllOf(class) or {}) do if car:IsValid() and car:GetAddress() == parent:GetAddress() then return car end end
   end
-  local level = actor:GetOuter()
-  local world = level:GetOuter()
-  if Name(world):find("_LevelInstance_", 1, true) then
-    local kind, sp = OwnerSpawnerOfLevel(level)
-    if not kind then return nil end
-    return kind .. "|" .. sp .. "|" .. Name(actor)
-  end
-  return "FP|" .. actor:GetFullName():match("^%S+%s+(.+)$")
 end
-
-local function FindInLevel(level, actorName)
-  local found = nil
-  level.Actors:ForEach(function(_, elem)
-    if found then return end
-    local a = elem:get()
-    local ok, n = pcall(function() return a:GetFName():ToString() end)
-    if ok and n == actorName then found = a end
-  end)
-  return found
-end
-
 function M.Resolve(key)
-  local kind, a, b = key:match("^(%u%u)|([^|]+)|?(.*)$")
-  if kind == "FP" then
-    return StaticFindObject(key:sub(4))
-  elseif kind == "CA" then
-    for _, car in ipairs(FindAllOf(a) or {}) do
-      if car:IsValid() and not car.bActorIsBeingDestroyed then
-        local comp = car[b]
-        if comp and comp:IsValid() then return comp.ChildActor end
-      end
+  local class, part = key:match("^CA|([^|]+)|(.+)$")
+  for _, car in ipairs(class and FindAllOf(class) or {}) do
+    if car:IsValid() and not car.bActorIsBeingDestroyed then
+      local comp = car[part]
+      if comp and comp:IsValid() then return comp.ChildActor end
     end
-  elseif kind == "CH" or kind == "PL" then
-    local sp, actorName = a, b
-    for _, s in ipairs(FindAllOf("BP_ChunkSpawner_C") or {}) do
-      if s:IsValid() and Name(s) == sp then
-        local lvl = (kind == "CH") and s.refLevel:GetLoadedLevel() or s.refPlace:GetLoadedLevel()
-        if lvl and lvl:IsValid() then return FindInLevel(lvl, actorName) end
+  end
+end
+
+-- ----- things of the world: by class and place -----
+local function Turned(t) -- a timeline: where it is or where it is going
+  if t:IsPlaying() then return not t:IsReversing() end
+  return t:GetPlaybackPosition() > t:GetTimelineLength() / 2 -- some doors stand a little ajar from the start
+end
+local function Bit(on) return on and "1" or "0" end
+-- class -> its state, and the part to click on to get nearer to another state
+local STATE = {
+  BP_Door_Universal_C = { function(a) return Bit(Turned(a.IsSlide and a.tlSlide or a.tlOpening)) end, function(a) return a.meshDoor end },
+  BP_PostContainer_Door_C = { function(a) return Bit(a.LeftOpened) .. Bit(a.RightOpened) end,
+    function(a, want) return Bit(a.LeftOpened) ~= want:sub(1, 1) and a.meshLeft or a.meshRight end },
+  BP_Container_Cardboard_C = { function(a) return Bit(a.IsOpened) end, function(a) return a.StaticMesh end },
+  OBJ_Switch_C = { function(a) return Bit(a.meshSwitch.RelativeScale3D.Z > 0) end, function(a) return a.meshSwitch end },
+  OBJ_Tv_C = { function(a) return tostring(a.Channel) end, function(a) return a.Box end },
+  BP_RecordPlayer_C = { function(a) return Bit(a.Audio:GetPlayState() ~= 2) end, function(a) return a.StaticMesh end }, -- 2 = paused
+}
+local Known = {}  -- key -> state, everything that anybody has touched in this world
+local ToldAt = {} -- key -> when it was told last
+
+local function KeyOf(actor)
+  local l = actor:K2_GetActorLocation()
+  return string.format("%s|%.0f,%.0f,%.0f|%s", Name(actor:GetClass()), l.X, l.Y, l.Z, Name(actor))
+end
+local function Look(key, seen) -- seen: the things of a class with their places, only for the news of one message: a level may be unloaded later
+  local class, x, y, z, name = key:match("^([^|]+)|(%-?%d+),(%-?%d+),(%-?%d+)|(.*)$")
+  if not class then return nil end
+  if not seen[class] then
+    seen[class] = {}
+    for _, a in ipairs(FindAllOf(class) or {}) do
+      if a:IsValid() and not a.bActorIsBeingDestroyed then
+        local l = a:K2_GetActorLocation()
+        table.insert(seen[class], { a, l.X, l.Y, l.Z })
       end
     end
   end
-  return nil
+  local near = {}
+  for _, t in ipairs(seen[class]) do
+    if (t[2] - x) ^ 2 + (t[3] - y) ^ 2 + (t[4] - z) ^ 2 < 5 ^ 2 then near[#near + 1] = t[1] end -- cm, these things do not move
+  end
+  for _, a in ipairs(near) do if Name(a) == name then return a end end -- two in one place: inside the level the names are the same on both PCs
+  return near[1]
+end
+local function Tell(key, state)
+  Known[key], ToldAt[key] = state, os.time()
+  Send("OBJ|" .. state .. "|" .. key)
 end
 
 -- ----- hooks -----
+local function Clicked(actor, comp)
+  local key = KeyOf(actor)
+  local kind = STATE[Name(actor:GetClass())]
+  if not kind then Send("USE|" .. ((comp and comp:IsValid()) and Name(comp) or "") .. "|" .. key); return end -- the trash press: a click, no state
+  After(100, function() Safe("mirror.told", function() -- the hook comes before the game has done it
+    if actor:IsValid() and not actor.bActorIsBeingDestroyed then Tell(key, kind[1](actor)) end
+  end) end)
+end
 local function TryRegister()
   for _, cls in ipairs(CLASSES) do
     for _, fn in ipairs(FUNCS) do
@@ -103,10 +114,13 @@ local function TryRegister()
           if Mirroring then return end
           local actor = ctx:get()
           local c = comp:get()
-          local okk, k = pcall(M.KeyOf, actor)
-          if not okk or not k then P("mirror: no key for " .. tostring(actor:GetFName():ToString())); return end
-          local compName = (c and c:IsValid()) and c:GetFName():ToString() or ""
-          Send("INT|" .. fn .. "|" .. compName .. "|" .. k)
+          local car = CarOf(actor)
+          if not car then
+            if fn == "DoInteract" then Clicked(actor, c) end -- the others do nothing on these things
+            return
+          end
+          local compName = (c and c:IsValid()) and Name(c) or ""
+          Send("INT|" .. fn .. "|" .. compName .. "|CA|" .. Name(car:GetClass()) .. "|" .. Name(actor:GetParentComponent()))
         end)
         if ok then Registered[path] = true; P("mirror: hooked " .. path:match("([^%.]+)$")) end
       end
@@ -129,11 +143,63 @@ local function Apply(rest)
   Mirroring = false
   if not ok then P("mirror: " .. fn .. " failed on " .. key .. ": " .. tostring(err)) end
 end
+local function OnUse(rest)
+  local compName, key = rest:match("^([^|]*)|(.+)$")
+  local actor = key and Look(key, {})
+  if not actor then P("mirror: not found " .. tostring(key)); return end
+  local comp = compName ~= "" and actor[compName] or nil
+  Mirroring = true
+  local ok, err = pcall(function() actor:DoInteract(comp) end)
+  Mirroring = false
+  if not ok then P("mirror: failed on " .. key .. ": " .. tostring(err)) end
+end
+local function SetState(want, key, seen)
+  local kind = STATE[key:match("^[^|]+")]
+  if not kind then return end
+  Known[key] = want
+  local actor = Look(key, seen)
+  if not actor then P("mirror: not found " .. key); return end
+  Mirroring = true
+  local ok, err = pcall(function()
+    for _ = 1, 6 do -- a TV has five channels
+      if kind[1](actor) == want then return end
+      actor:DoInteract(kind[2](actor, want))
+    end
+  end)
+  Mirroring = false
+  if not ok then P("mirror: failed on " .. key .. ": " .. tostring(err)); return end
+  -- both clicked at once, the news has crossed on the way: the host has the last word
+  if NetRole() == "server" and os.time() - (ToldAt[key] or 0) <= 3 then Tell(key, want) end
+end
+local function OnObj(rest)
+  local seen = {}
+  for want, key in rest:gmatch("([^|;]*)|([^;]+)") do SetState(want, key, seen) end
+end
+
+-- The friend comes into a world as it was saved: all doors shut. He asks what has been touched since the host loaded it.
+local askedFor = nil
+local function AskTick()
+  if NetRole() ~= "client" or not Placed() then return end
+  local pc = LocalPC():GetFullName()
+  if askedFor ~= pc then askedFor = pc; Send("OBJS") end
+end
+local function OnAsked() -- host
+  if NetRole() ~= "server" then return end
+  local n, some, size = 0, {}, 0
+  for key, state in pairs(Known) do
+    if size > 600 then Send("OBJ|" .. table.concat(some, ";")); some, size = {}, 0 end
+    n = n + 1; some[#some + 1] = state .. "|" .. key; size = size + #some[#some] + 1
+  end
+  if #some > 0 then Send("OBJ|" .. table.concat(some, ";")) end
+  P("mirror: the friend gets " .. n .. " doors and switches")
+end
+function M.Forget() Known, ToldAt, askedFor = {}, {}, nil end -- another world is loaded
 
 function M.Init(api)
-  P, Safe, Send = api.P, api.Safe, api.Send
-  api.On("INT", Apply)
+  P, Safe, Send, After, NetRole, LocalPC, Placed = api.P, api.Safe, api.Send, api.After, api.NetRole, api.LocalPC, api.Placed
+  api.On("INT", Apply); api.On("USE", OnUse); api.On("OBJ", OnObj); api.On("OBJS", OnAsked)
   GameLoop(5000, function() Safe("mirror.TryRegister", TryRegister) end)
+  GameLoop(1000, function() Safe("mirror.ask", AskTick) end)
 end
 
 return M

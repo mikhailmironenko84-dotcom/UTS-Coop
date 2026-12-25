@@ -104,6 +104,9 @@ local function Bones()
     else
       for i, b in ipairs(BONES) do
         b.name = b.name or FName(b[1])
+        -- v0.10.1: every turn makes the engine compute the place of the bone anew from the last one. Far from the middle of the map (the house
+        -- is 7 km away) each time costs a little, 30 times a second: after 10 minutes on foot the shoulder stood 40 cm beside the body.
+        body:ResetBoneTransformByName(b.name)
         local q, X, Y, Z, W = from:GetSocketQuaternion(b.name), b[2], b[3], b[4], b[5]
         local x, y, z, w = q.X, q.Y, q.Z, q.W
         body:SetBoneRotationByName(b.name, Rotator(w * X + x * W + y * Z - z * Y, w * Y - x * Z + y * W + z * X, w * Z + x * Y - y * X + z * W, w * W - x * X - y * Y - z * Z), WORLD)
@@ -159,8 +162,10 @@ local function Tick()
 end
 
 -- v0.9.2: running, crouching and sitting down change the hero only on the PC of the player. The host would go on with his own numbers and pull the friend back.
+-- v0.10.1: the friend is told the height of the host: his game pushed a crouching host out of the ground, and he hung in the air.
 local function Gait()
-  if NetRole() ~= "client" or not Placed() then return end
+  local role = NetRole()
+  if role ~= "server" and not (role == "client" and Placed()) then return end
   local me = LocalHero(); if not me then return end
   local now = string.format("%.1f|%.1f", me.CharacterMovement.MaxWalkSpeed, me.CapsuleComponent:GetUnscaledCapsuleHalfHeight())
   if me.ImSitting then local l = me.NowRestPlace.Arrow:K2_GetComponentLocation(); now = now .. string.format("|%.1f|%.1f|%.1f", l.X, l.Y, l.Z) end
@@ -168,8 +173,14 @@ local function Gait()
 end
 local function OnGait(rest)
   local speed, half, seat = rest:match("^(%d+%.%d)|(%d+%.%d)(.*)$")
-  local friend = NetRole() == "server" and OtherHero()
+  local friend = OtherHero() -- on the friend's PC: the host
   if not (speed and friend) then return end
+  if NetRole() == "client" then
+    if math.abs(friend.CapsuleComponent:GetUnscaledCapsuleHalfHeight() - tonumber(half)) < 0.1 then return end
+    friend.CapsuleComponent:SetCapsuleHalfHeight(tonumber(half), true)
+    if not friend:GetAttachParentActor():IsValid() then friend:K2_SetActorLocation(friend.ReplicatedMovement.Location, false, {}, true) end
+    return
+  end
   local move = friend.CharacterMovement
   move.MaxWalkSpeed = tonumber(speed)
   friend.CapsuleComponent:SetCapsuleHalfHeight(tonumber(half), true)
@@ -189,7 +200,7 @@ function M.Init(api)
   P, Safe, Send, NetRole, LocalPC, LocalHero, Placed, Driver, OtherSeat, OtherHero = api.P, api.Safe, api.Send, api.NetRole, api.LocalPC, api.LocalHero, api.Placed, api.Driver, api.OtherSeat, api.OtherHero
   api.On("LOOK", function(look)
     theirs = look
-    if NetRole() == "server" then local my = WorldLook(); if my then Send("LOOK|" .. my) end end
+    if NetRole() == "server" then gait = nil; local my = WorldLook(); if my then Send("LOOK|" .. my) end end
   end)
   api.On("GAIT", OnGait)
   api.GameLoop(500, function() Safe("players.tick", Tick) end)

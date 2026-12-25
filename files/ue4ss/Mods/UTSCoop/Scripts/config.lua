@@ -1,5 +1,6 @@
 -- UTSCoop settings. Friend: HostSteamId is the host's SteamID64 (17 digits).
 return {
+  Language = "en",               -- the texts on the screen: "ru" = Russian, "en" = English
   HostSteamId = "",
   Direct = true,                 -- v0.5.2: connect by IP (virtual LAN); false = Steam P2P
   ListenMap = "/Game/_MAPS/MAP_Game",

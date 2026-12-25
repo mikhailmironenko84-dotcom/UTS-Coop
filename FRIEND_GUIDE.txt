@@ -1,16 +1,16 @@
-﻿UTS-Coop 0.9.3: UNDER the SAND for two players. Guide for the FRIEND
-====================================================================
+﻿UTS-Coop 0.10.1: UNDER the SAND for two players. Guide for the FRIEND
+=====================================================================
 
 n1shtyak69 is the host: the player whose world is played. FRIEND is the player who joins.
 If another player hosts, that player follows the steps for n1shtyak69.
-Both need the same mod version: 0.9.3. The installer replaces an older one (0.5).
+Both need the same mod version: 0.10.1. The installer replaces an older one.
 
 1. INSTALL (once, 2 minutes)
    1) Close the game.
    2) Extract the WHOLE archive to a normal folder, for example on the desktop.
    3) Run 1_INSTALL.bat. It finds the game, saves a copy of the saves to
       Documents\UTS-Coop-backup and installs the mod.
-   4) Wait for the lines "version 0.9.3" and "DONE".
+   4) Wait for the lines "version 0.10.1" and "DONE".
    Blue Windows screen: "More info", then "Run anyway".
    If an antivirus complains about dwmapi.dll: this is the loader of the UE4SS mod system.
    Restore the file from quarantine and run the installer again.
@@ -21,6 +21,7 @@ Both need the same mod version: 0.9.3. The installer replaces an older one (0.5)
    3) n1shtyak69 must appear in the list and be online.
    If it hangs on "Connecting..." and zapret is used: turn zapret off completely,
    wait until Radmin is connected, then zapret can be turned on again.
+   To check: run CHECK_NETWORK.cmd and answer "2". It changes nothing and says in one line at the end what to do.
 
 3. JOIN THE GAME
    1) Start the game through Steam and stay in the MAIN MENU.
@@ -37,7 +38,7 @@ Both need the same mod version: 0.9.3. The installer replaces an older one (0.5)
    Ctrl+F9   join n1shtyak69 again (from the main menu)
    F6        write details to the log when something is wrong
    The driver's seat works as usual, either player can drive.
-   Talk over Discord or Telegram: the in-game voice has not been tested.
+   Talk over Discord or Telegram.
 
 5. GOOD TO KNOW
    - "File 3" in the menu is used by the mod: n1shtyak69's world is downloaded there.
@@ -46,9 +47,10 @@ Both need the same mod version: 0.9.3. The installer replaces an older one (0.5)
      the first time the FRIEND has 2500.
    - n1shtyak69 drives through the tunnel to a new biome. The world loads again, about a minute,
      and the FRIEND comes back without doing anything.
-   - Connection lost: do not press anything, the mod reconnects by itself, this can take up to five minutes.
-     If it does not work: Ctrl+F9 in the main menu.
-   - The FRIEND's game crashed: start it again and join no sooner than one minute later.
+   - Connection lost: do not press anything, the mod reconnects by itself for up to 15 minutes, even if
+     n1shtyak69's game was closed and started again. If it does not work: Ctrl+F9 in the main menu.
+   - The FRIEND's game crashed: start it again and press Ctrl+F9 at once.
+   - The game window does not appear within a minute: close the game in the Task Manager and start it again.
 
 6. CANNOT JOIN
    Wait half a minute and press Ctrl+F9 again. If it does not help, send n1shtyak69 a photo of the text

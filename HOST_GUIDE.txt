@@ -1,5 +1,5 @@
-﻿UTS-Coop 0.9.3: UNDER the SAND for two players. Guide for the host (n1shtyak69)
-===============================================================================
+﻿UTS-Coop 0.10.1: UNDER the SAND for two players. Guide for the host (n1shtyak69)
+================================================================================
 
 n1shtyak69 is the host: the player whose world is played. FRIEND is the player who joins.
 If another player hosts, that player follows the steps for n1shtyak69.
@@ -7,8 +7,11 @@ If another player hosts, that player follows the steps for n1shtyak69.
 BEFORE THE FRIEND JOINS
 1. Close the game.
 2. Run 1_INSTALL.bat. It saves a copy of the saves to Documents\UTS-Coop-backup and installs the mod.
-   Wait for the lines "version 0.9.3" and "DONE".
-3. Run HOST_1_firewall_for_VPN.cmd once. It lets players in only from a VPN and the home network.
+   Wait for the lines "version 0.10.1" and "DONE".
+3. Run HOST_1_firewall_for_VPN.cmd once, also if it was run for an older version: now it lets the connection
+   check (ping) in as well. Players can get in only from a VPN and the home network. If it asks about rules that
+   block the game, type YES: HOST_3 turns them on again.
+   Then run CHECK_NETWORK.cmd and answer "1". It changes nothing and says at the end what else to do.
 4. Radmin VPN: create a network, give the name and the password to the FRIEND.
    The FRIEND must appear in the list.
 5. Send the FRIEND the same archive. The FRIEND starts with FRIEND_GUIDE.txt.
@@ -25,20 +28,25 @@ OPEN THE GAME
 FIRST TEST, 10-15 MINUTES
 [ ] The FRIEND has joined
 [ ] Both players see each other, running and jumping without jerks
+[ ] A door along the road (shop, gas station) opened by one player is open for the other, both ways round
 [ ] A thing dropped by one player can be picked up by the other
 [ ] Shop: the thing disappears for both, only the buyer pays
 [ ] n1shtyak69 drives, the FRIEND is the passenger: the camera does not shake
 [ ] The FRIEND drives, n1shtyak69 is the passenger
 [ ] Weather and time are the same
+[ ] The FRIEND drives and stops, closes the game with Alt+F4, starts it again, Ctrl+F9: back, and the car is free
+[ ] The FRIEND turns the internet off for 10 seconds: both see "No answer", then the game goes on
 [ ] The FRIEND leaves to the menu, waits a minute and joins with Ctrl+F9: the money is the same
 [ ] n1shtyak69 presses Ctrl+F5: the FRIEND comes back without doing anything
 
 IF THE FRIEND CANNOT JOIN
 - Is the FRIEND online in Radmin? If not and zapret is used: turn zapret off, connect Radmin,
   turn zapret on again.
-- Online, but cannot join: was HOST_1 run? Was Ctrl+F5 pressed? Do both have version 0.9.3?
+- Online, but cannot join: was HOST_1 run? Was Ctrl+F5 pressed? Do both have version 0.10.1?
 - Press Ctrl+F9 again after half a minute.
-- Radmin does not work at all: see the three cases in DETAILS.txt.
+- Radmin does not work at all: both install ZeroTier and join one network, the mod shows the address after Ctrl+F5.
+- ZeroTier does not work either: HOST_2_without_VPN.cmd. It opens a port to the internet, better only for the address
+  of the FRIEND (the FRIEND opens 2ip.ru with the VPN off and sends the address). After playing, HOST_3 undoes it.
 
 IMPORTANT
 - n1shtyak69 drives through the tunnel.

@@ -1,12 +1,14 @@
--- UTSCoop v0.9.2: co-op core for UNDER the SAND (UE4SS Lua).
+-- UTSCoop v0.10.1: co-op core for UNDER the SAND (UE4SS Lua).
 -- Ctrl+F5 = host (saves, then listen server). Ctrl+F9 = join host from config.lua. F6 = UTSCoopProbe.
 -- Bus: server->client PlayerController:ClientMessage, client->server PlayerController:ServerChangeName.
-local VERSION = "0.9.3"
+local VERSION = "0.10.1"
 local PREFIX = "UTS|"
 local CHUNK = 4000           -- base64 chars per message
 local SEND_PER_TICK = 4      -- messages per 100 ms
-local WINDOW = 4             -- v0.5.4: world parts per request; UE4 drops a client with more than 256 unacknowledged bunches
+local WINDOW = 4             -- v0.5.4: world parts per request, v0.10.0: two requests on the way (40 bunches); UE4 drops a client with more than 256 unacknowledged ones
 local cfg = require("config")
+local texts = require("texts")
+local function L(ru) local other = texts[cfg.Language]; return other and other[ru] or ru end -- v0.10.0: a text for the screen in the language of config.lua
 
 local function P(s) print("[UTSCoop] " .. tostring(s) .. "\n") end
 local function Safe(tag, f, ...)
@@ -35,7 +37,7 @@ local function LocalPC()
   return nil
 end
 
-local function RemotePCs()
+local function AllRemotePCs()
   local out = {}
   local all = FindAllOf("PlayerController")
   if not all then return out end
@@ -44,6 +46,25 @@ local function RemotePCs()
     if pc:IsValid() and not pc:IsLocalPlayerController() and pc:HasAuthority() then table.insert(out, pc) end
   end
   return out
+end
+
+-- v0.10.0: the friend is the one who said HELLO last with the right version. After a crash he is back sooner than the engine
+-- notices that his old connection is dead, and through an open port strangers may come in: nobody else counts.
+local friendKey, friendHero = nil, nil
+local function RemotePCs()
+  for _, pc in ipairs(friendKey and AllRemotePCs() or {}) do if pc:GetFullName() == friendKey then return { pc } end end
+  return {}
+end
+local function FriendHero() -- host. At the wheel the pawn is the car, so the hero is remembered
+  local pc = RemotePCs()[1]
+  local p = pc and pc.Pawn
+  if not pc then friendHero = nil
+  elseif p and p:IsValid() and p:GetClass():GetFName():ToString() == "BP_Hero_C" then friendHero = p end
+  return friendHero and friendHero:IsValid() and not friendHero.bActorIsBeingDestroyed and friendHero or nil
+end
+local function Kick(pc, why) -- to destroy the controller is how the engine itself closes a connection
+  P("net: connection closed: " .. why)
+  Safe("Kick", function() pc:K2_DestroyActor() end)
 end
 
 -- v0.5.1: a driver named PendingNetDriver is only a connection attempt, not a connection.
@@ -215,7 +236,7 @@ local function IPNumber(s)
   return a and (tonumber(a) << 24 | tonumber(b) << 16 | tonumber(c) << 8 | tonumber(d))
 end
 local VPN = { "26.0.0.0/8", "25.0.0.0/8", "100.64.0.0/10" } -- Radmin, Hamachi, Tailscale
-local HOME = { "192.168.0.0/16", "10.0.0.0/8" }
+local HOME = { "192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12" }
 local function Covers(net, ip) -- "26.0.0.0/8", "26.0.0.0/255.0.0.0" or "26.0.0.0-26.255.255.255"
   local from, sep, to = net:match("^([%d.]+)([/-])([%d.]+)$")
   local a, b, n = IPNumber(from), IPNumber(to), IPNumber(ip)
@@ -224,15 +245,20 @@ local function Covers(net, ip) -- "26.0.0.0/8", "26.0.0.0/255.0.0.0" or "26.0.0.
   return a & mask == n & mask
 end
 local function VPNOf(ip) for i, net in ipairs(VPN) do if Covers(net, ip) then return i end end end
-local function Outside(ip) return not (VPNOf(ip) or Covers(HOME[1], ip) or Covers(HOME[2], ip)) end -- address on the internet
-local function MyAddresses(text) -- from ipconfig; only the word IPv4 is the same in every language
-  local vpn, home = {}, {}
+local function Outside(ip) return not (VPNOf(ip) or Covers(HOME[1], ip) or Covers(HOME[2], ip) or Covers(HOME[3], ip)) end -- address on the internet
+local VIRTUAL = { "vEthernet", "WSL", "VirtualBox", "VMware" } -- networks inside this PC, nobody can come in there
+local function MyAddresses(text) -- from ipconfig; only the word IPv4 and the names of the adapters are the same in every language
+  local vpn, home, adapter = {}, {}, ""
   for line in text:gmatch("[^\r\n]+") do
+    if line:match("^%S") then adapter = line end
     local ip = line:find("IPv4", 1, true) and line:match("%d+%.%d+%.%d+%.%d+")
-    if ip and VPNOf(ip) then vpn[#vpn + 1] = ip
+    for _, word in ipairs(VIRTUAL) do if adapter:find(word, 1, true) then ip = nil end end
+    -- v0.10.0: ZeroTier gives out addresses like those of a home network. After Radmin, before Tailscale (WireGuard is filtered in Russia)
+    local rank = ip and (adapter:find("ZeroTier", 1, true) and 1.5 or VPNOf(ip))
+    if rank then vpn[#vpn + 1] = ip; vpn[ip] = rank
     elseif ip and not Outside(ip) then home[#home + 1] = ip end
   end
-  table.sort(vpn, function(a, b) return VPNOf(a) < VPNOf(b) end)
+  table.sort(vpn, function(a, b) return vpn[a] < vpn[b] end)
   return vpn, home
 end
 local function RuleAllows(rule, ip) -- by the numbers, the words depend on the language of Windows
@@ -241,33 +267,52 @@ local function RuleAllows(rule, ip) -- by the numbers, the words depend on the l
     limited = true
     if Covers(net, ip) then return true end
   end
+  -- ZeroTier: ХОСТ_1 lets it in as the local subnet, a word without numbers in the same list
+  if not VPNOf(ip) then for list in rule:gmatch("[^\r\n]*%d+%.%d+%.%d+%.%d+[/-][^\r\n]*") do
+    for word in (list:match(":(.*)$") or ""):gmatch("[^,]+") do if not word:find("%d") then return true end end
+  end end
   return not limited
 end
+-- v0.10.0: when another program holds UDP 7777, the engine silently takes 7778, and nobody finds the game there
+local function WhoHoldsPort(udp, tasks)
+  local names, holder, moved = {}, nil, false
+  for name, pid in tasks:gmatch("([^\r\n]-)%s+(%d+) [^\r\n]+") do names[pid] = name end
+  for port, pid in udp:gmatch(":(%d+)%s+%*:%*%s+(%d+)") do
+    port = tonumber(port)
+    if port == 7777 then holder = pid
+    elseif port > 7777 and port < 7800 and (names[pid] or ""):find("^UnderTheSandREDUX") then moved = true end
+  end
+  return moved and holder and (names[holder] or "?") or nil
+end
 local function HostCheck()
-  RunDiag({ "echo ##PORT", "netstat -an -p udp", "echo ##IP", "ipconfig", "echo ##FW", 'netsh advfirewall firewall show rule name=UTS-Coop' }, 8000, function(t)
+  RunDiag({ "echo ##PORT", "netstat -ano -p udp", "echo ##TASKS", "tasklist", "echo ##IP", "ipconfig", "echo ##FW", 'netsh advfirewall firewall show rule name=UTS-Coop' }, 8000, function(t)
     local port, ip, fw = t:match("##PORT(.-)##IP(.*)##FW(.*)$")
     if not port then P("check: no data"); return end
-    P("check: game port UDP 7777 open: " .. (port:find(":7777%f[%D]") and "YES" or "NO"))
+    local udp, tasks = port:match("^(.-)##TASKS(.*)$")
+    local thief = udp and WhoHoldsPort(udp, tasks)
+    P("check: game port UDP 7777 open: " .. (thief and "NO, it is held by " .. thief or port:find(":7777%f[%D]") and "YES" or "NO"))
     local vpn, home = MyAddresses(ip)
     local mine = table.concat(#vpn > 0 and vpn or home, " ")
     P("check: my addresses: VPN " .. table.concat(vpn, ", ") .. "; home " .. table.concat(home, ", "))
     local rule, closed = fw:find("UTS-Coop", 1, true), {}
     for _, a in ipairs(vpn) do if rule and not RuleAllows(fw, a) then closed[#closed + 1] = a end end
     P("check: firewall rule UTS-Coop: " .. (rule and "YES" or "NO") .. (#closed > 0 and ", but not for " .. table.concat(closed, ", ") or ""))
-    if #RemotePCs() > 0 then return end
-    local text = mine == "" and "The server is open, but no VPN is on: the friend has no address to connect to."
-      or "The server is open. The friend types in the console: coop " .. mine
-    if not rule then text = text .. "\nThe firewall has no rule UTS-Coop, the friend may not get in."
-    elseif #closed > 0 then text = text .. "\nThe firewall will not let the friend in at " .. table.concat(closed, " ") end
+    if #AllRemotePCs() > 0 then return end
+    local text = mine == "" and L("Сервер открыт, но VPN не включён: другу некуда подключаться.")
+      or L("Сервер открыт. Друг вводит в консоли: coop ") .. mine
+    if #vpn == 0 and mine ~= "" then text = text .. L("\nVPN не включён: этот адрес годится только внутри одной домашней сети.") end
+    if not rule then text = text .. L("\nВ брандмауэре нет правила UTS-Coop, друг может не войти.")
+    elseif #closed > 0 then text = text .. L("\nБрандмауэр не пустит друга по адресу ") .. table.concat(closed, " ") end
+    if thief then text = L("Порт игры 7777 занят программой ") .. thief .. L(", друг не войдёт.\nЗакройте её и нажмите Ctrl+F5 ещё раз.") end
     local function Tell() -- not over the loading screen
-      if NetRole() ~= "server" or #RemotePCs() > 0 then return end
+      if NetRole() ~= "server" or #AllRemotePCs() > 0 then return end
       if WorldReady() then Show(text, 30) else After(1000, Tell) end
     end
     Tell()
   end)
 end
 local whyNot = ""           -- friend: the reason on the screen
-local function ShowFailed(why) Show("Could not join the host. Ctrl+F9: try again.\n" .. why) end
+local function ShowFailed(why) Show(L("Не удалось войти к хосту. Ctrl+F9: ещё раз.\n") .. why) end
 local Waiting = nil         -- friend: function, true while the host has not answered
 local function FriendCheck(hosts)
   whyNot = ""
@@ -283,13 +328,13 @@ local function FriendCheck(hosts)
     P("check: zapret running: " .. (zapret and "YES" or "no"))
     P("check: ping to " .. table.concat(hosts, ", ") .. ": " .. replies .. "/" .. 2 * #hosts .. " replies")
     local common, kinds = false, {}
-    for _, a in ipairs(vpn) do kinds[VPNOf(a)] = true end
+    for _, a in ipairs(vpn) do kinds[VPNOf(a) or 0] = true end
     for _, a in ipairs(hosts) do if not VPNOf(a) or kinds[VPNOf(a)] then common = true end end
-    if not common then whyNot = "You have no VPN address like the host's (" .. hosts[1] .. "). Turn on the VPN and join its network."
-    elseif replies == 0 and Outside(hosts[1]) then whyNot = "The host does not answer: Ctrl+F5 was not pressed, or UDP port 7777 is closed on the host's router."
-    elseif replies == 0 then whyNot = "The host's computer does not answer. Check the address and the VPN on both sides."
-    else whyNot = "The host's computer is online, but the game on it is silent: Ctrl+F5 was not pressed, or the firewall blocks it." end
-    if zapret then whyNot = whyNot .. "\nzapret is running: if there is no connection, add the host's address to its exceptions." end
+    if not common then whyNot = L("У вас нет адреса VPN, как у хоста (") .. hosts[1] .. L("). Включите VPN и войдите в его сеть.")
+    elseif replies == 0 and Outside(hosts[1]) then whyNot = L("Хост не отвечает: он не нажал Ctrl+F5 или порт UDP 7777 закрыт на его роутере.")
+    elseif replies == 0 then whyNot = L("Компьютер хоста не отвечает. Проверьте адрес и VPN у обоих.\nWindows иногда просто не отвечает на такую проверку, попробуйте ещё раз: Ctrl+F9.")
+    else whyNot = L("Компьютер хоста на связи, но игра на нём молчит: хост не нажал Ctrl+F5 или мешает его брандмауэр.") end
+    if zapret then whyNot = whyNot .. L("\nРаботает zapret: если связи не будет, добавьте адрес хоста в его исключения.") end
     if Waiting() then Show(whyNot) end
   end)
 end
@@ -330,14 +375,27 @@ local function checksum(data)
 end
 
 -- ---------- message bus ----------
+local WelcomedPC, helloPC, helloAt, helloCount = nil, nil, 0, 0
+local refused = {}          -- controllers that do not play: another version of the mod, or a third player
+local placedPC = nil        -- client: PlayerController that is already standing next to the host
+local inCoop = false        -- friend: standing in the host's world
+local Back = nil            -- friend: lost the host without wanting it, { till, next }
+local function PCKey(pc) return pc:GetFullName() end
 local Handlers = {}
 local function On(kind, fn) Handlers[kind] = fn end
 local Outbox = {}
+local Silence = { ran = 0, tick = 0, said = 0 } -- v0.10.0: seconds without a packet from the other PC, see SilenceTick
+local deaf = nil            -- friend: since when the host does not hear him; host: true while he does not hear the friend
 
 local function SendToClients(msg) table.insert(Outbox, { to = "clients", msg = PREFIX .. msg }) end
 local function SendToServer(msg) table.insert(Outbox, { to = "server", msg = PREFIX .. msg }) end
 
 local function FlushOutbox()
+  if Silence.ran >= 5 or deaf then return end -- nothing is confirmed now: the words wait here, not in the engine, which holds 256 and then closes the connection
+  if NetRole() == "client" then -- v0.10.0: the host hears only a friend whom he has welcomed. Until then the messages wait
+    local pc = LocalPC()
+    if not pc or WelcomedPC ~= PCKey(pc) then return end
+  end
   local n = 0
   while #Outbox > 0 and n < SEND_PER_TICK do
     local m = table.remove(Outbox, 1)
@@ -366,13 +424,14 @@ end)
 
 RegisterHook("/Script/Engine.PlayerController:ServerChangeName", function(self, S)
   if NetRole() ~= "server" then return end
-  Dispatch(S:get():ToString(), self:get())
+  local raw, pc = S:get():ToString(), self:get()
+  if PCKey(pc) == friendKey or raw:sub(1, #PREFIX + 6) == PREFIX .. "HELLO|" then Dispatch(raw, pc) end
 end)
 
 -- ---------- world sync (host save -> friend coop slot -> rejoin) ----------
 local Synced = false        -- client: already rejoined with the host's world, holds its number
 local RejoinPending = false -- client: world received, but the rejoin has not succeeded yet
-local Incoming = nil        -- client: { id, parts, total, size, sum, got, want, at }
+local Incoming = nil        -- client: { id, parts, total, size, sum, got, want, at, bad }
 local Outgoing = nil        -- host: { id, enc, total, at }, one snapshot for the whole transfer
 local worldId = os.time()  -- not from 1: after a restart of the host's game the numbers must not repeat
 local worldData = nil       -- client: the downloaded world, until he has come in with it
@@ -425,26 +484,35 @@ On("SAVEGET", function(rest)
   if from + WINDOW > Outgoing.total then P("host: world sent") end
 end)
 
-local function RequestParts()
-  Incoming.want = math.min(Incoming.got + WINDOW, Incoming.total)
+local function RequestParts(again)
+  if again then Incoming.want = Incoming.got end
   Incoming.at = os.time()
-  SendToServer("SAVEGET|" .. Incoming.id .. "|" .. (Incoming.got + 1))
+  while Incoming.want < math.min(Incoming.got + 2 * WINDOW, Incoming.total) do
+    SendToServer("SAVEGET|" .. Incoming.id .. "|" .. (Incoming.want + 1))
+    Incoming.want = math.min(Incoming.want + WINDOW, Incoming.total)
+  end
 end
 
 On("SAVEBEGIN", function(rest)
+  if refused[PCKey(LocalPC())] then return end -- a host with another version
   local id, total, size, sum = rest:match("^(%d+)|(%d+)|(%d+)|(%d+)$")
-  Incoming = { id = tonumber(id), parts = {}, total = tonumber(total), size = tonumber(size), sum = tonumber(sum), got = 0 }
+  Incoming = { id = tonumber(id), parts = {}, total = tonumber(total), size = tonumber(size), sum = tonumber(sum), got = 0, bad = 0 }
   P("receiving host world: " .. total .. " parts")
-  Show("Loading the host's world. The game will load it twice.")
-  RequestParts()
+  Show(L("Загружаю мир хоста. Игра загрузит его дважды."))
+  RequestParts(true)
 end)
 
 local function WorldReceived()
   local data = b64dec(table.concat(Incoming.parts))
   local ok = #data == Incoming.size and checksum(data) == Incoming.sum
-  local worldId = Incoming.id
+  local worldId, bad = Incoming.id, Incoming.bad + 1
+  if not ok and bad < 3 then
+    P("world transfer corrupted, asking for it again")
+    Incoming.bad, Incoming.parts, Incoming.got = bad, {}, 0
+    RequestParts(true); return
+  end
   Incoming = nil
-  if not ok then P("world transfer corrupted, stay on current world"); return end
+  if not ok then P("world transfer corrupted 3 times, giving up"); Show(L("Мир хоста пришёл повреждённым. Ctrl+F9: ещё раз."), 20); return end
   if not UseCoopSlot() then return end
   if not ReplaceFile(SaveDir() .. cfg.CoopSlot .. ".sav", data) then
     P("cannot write " .. cfg.CoopSlot .. " (disk full?), stay on current world"); return
@@ -464,35 +532,71 @@ On("SAVECHUNK", function(rest)
   Incoming.at = os.time()
   if Incoming.got % 20 == 0 then P("world " .. Incoming.got .. "/" .. Incoming.total) end
   if Incoming.got == Incoming.total then WorldReceived()
-  elseif Incoming.got == Incoming.want then RequestParts() end
+  elseif Incoming.want - Incoming.got <= WINDOW then RequestParts() end
 end)
 
 local function TransferTick()
   if Incoming and os.time() - Incoming.at >= 10 then
     P("no world data for 10 s (" .. Incoming.got .. "/" .. Incoming.total .. "), asking again")
-    RequestParts()
+    RequestParts(true)
   end
 end
 
 -- ---------- handshake ----------
 -- v0.5.1: HELLO is sent only through the real (replicated) PlayerController and repeated until WELCOME.
 local HELLO_EVERY = 4       -- seconds
-local WelcomedPC, helloPC, helloAt, helloCount = nil, nil, 0, 0
 local WorldSentTo = {}      -- host: PlayerControllers that already got the world
 
-local function PCKey(pc) return pc:GetFullName() end
-
+local MISMATCH = L("Разные версии мода: у %s %s, у вас %s. Поставьте обоим одну и ту же.")
+local FULL = L("У хоста уже играет другой друг. Мод рассчитан на двоих.")
+local tries = {}            -- host: how often somebody has said HELLO while the friend is here
+local function Heard(pc)    -- host: when the last packet came from him, nil = this UE4SS build cannot tell
+  local ok, at = pcall(function() return pc.NetConnection.LastReceiveTime end)
+  return ok and type(at) == "number" and at or nil
+end
+local function Refuse(pc, word, why)
+  refused[PCKey(pc)] = true
+  pc:ClientMessage(PREFIX .. "WELCOME|" .. word, FName("UTS"), 0.0) -- he sees the reason on his screen
+  -- a version before 0.10.0 does not leave by itself: without the menu he falls under the map and cannot read why
+  After(3000, function() if pc:IsValid() then Safe("Refuse", function() pc:ClientReturnToMainMenu("") end) end end)
+  After(5000, function() if pc:IsValid() then Kick(pc, why) end end)
+end
 On("HELLO", function(rest, fromPC)
   local sc = FindFirstOf("BP_SaveController_C")
   if sc and sc:IsValid() and not WorldReady() then return end -- the friend repeats HELLO
   local ver, has = rest:match("^([^|]*)|?(.*)$")
+  local key = fromPC and PCKey(fromPC)
+  if not key or refused[key] then return end
   P("friend connected, mod v" .. ver .. (ver == VERSION and "" or ("  MISMATCH, host has v" .. VERSION)))
-  if ver ~= VERSION then Show("Different mod versions: the friend has " .. ver .. ", you have " .. VERSION .. ". They must be the same.") end
+  if ver ~= VERSION then -- v0.10.0: other versions speak another language, they would spoil the host's world
+    Show(MISMATCH:format(L("друга"), ver, VERSION), 20)
+    Refuse(fromPC, VERSION, "another version of the mod")
+    return
+  end
+  if friendKey ~= key then
+    local old = RemotePCs()[1]
+    if old then
+      local was, now = Heard(old), Heard(fromPC)
+      if was and now and now - was < 10 then -- the friend is here and talks: this is a third player. Three HELLOs to be sure
+        tries[key] = (tries[key] or 0) + 1
+        if tries[key] >= 3 then Refuse(fromPC, "FULL", "the friend is here already, the mod is for two") end
+        return
+      end
+      -- he says HELLO again in 4 s: until then the cars and the things have noticed that the old one has gone
+      friendKey, friendHero = nil, nil
+      Outbox = {} -- what waited for him is about the world before
+      Kick(old, "the friend has come in anew, his old connection is dead"); return
+    end
+    friendKey, friendHero = key, nil
+    for _, pc in ipairs(AllRemotePCs()) do -- he lost the line before his HELLO: that dead connection would leave a second hero here for 5 minutes
+      local was, now = Heard(pc), Heard(fromPC)
+      if PCKey(pc) ~= key and was and now and now - was >= 10 then Kick(pc, "it has been silent for 10 s and never said HELLO") end
+    end
+  end
   SendToClients("WELCOME|" .. VERSION)
   -- v0.5.6: the host may have died while the friend was loading, then the friend holds the world from before that
   local fresh = Outgoing and has == tostring(Outgoing.id) and os.time() - Outgoing.at < 600 -- an hour later the host has another world
   if cfg.SyncWorldOnJoin and not fresh then
-    local key = fromPC and PCKey(fromPC) or "?"
     if WorldSentTo[key] then return end -- repeated HELLO, the world is already on its way
     WorldSentTo[key] = true
     HostSendSave()
@@ -503,9 +607,16 @@ On("WELCOME", function(ver)
   local key = pc and PCKey(pc) or "?"
   if WelcomedPC == key then return end
   WelcomedPC = key
+  P(ver == "FULL" and "the host already plays with another friend" or "connected to host, host mod v" .. ver .. (ver == VERSION and "" or ("  MISMATCH, you have v" .. VERSION)))
+  if ver ~= VERSION then
+    refused[key] = true
+    placedPC, inCoop, Back = nil, false, nil -- do not come back by himself: the answer would be the same
+    local text = ver == "FULL" and FULL or MISMATCH:format(L("хоста"), ver, VERSION)
+    Show(text); Console("disconnect")
+    After(4000, function() Show(text, 20) end) -- the main menu is back by then
+    return
+  end
   if Synced then RejoinPending, worldData = false, nil end
-  P("connected to host, host mod v" .. ver .. (ver == VERSION and "" or ("  MISMATCH, you have v" .. VERSION)))
-  if ver ~= VERSION then Show("Different mod versions: the host has " .. ver .. ", you have " .. VERSION .. ". They must be the same.") end
 end)
 
 local function HelloTick()
@@ -521,13 +632,12 @@ local function HelloTick()
   helloAt = os.time()
   helloCount = helloCount + 1
   P("sending HELLO to host, try " .. helloCount)
-  SendToServer("HELLO|" .. VERSION .. "|" .. (Synced or "0"))
+  pc:ServerChangeName(PREFIX .. "HELLO|" .. VERSION .. "|" .. (Synced or "0"))
 end
 
 -- ---------- friend's place in the world (v0.5.4) ----------
 -- The maps have no PlayerStart, so the friend appears at 0,0,0. The game switches movement on only for the first hero
 -- it finds, which is the host's one on both PCs. A hero with inactive movement ignores the friend's moves on the server.
-local placedPC = nil        -- client: PlayerController that is already standing next to the host
 local respawn = false       -- client: "died", ask the host to place the hero again
 local PlacedFor = {}        -- host: the same, by PlayerController
 
@@ -557,7 +667,7 @@ On("READY", function(again, fromPC)
     PlacedFor[key] = true
     Walk(hero)
     if Seats then Seats.Tell() end
-    P("friend placed next to you"); Show("The friend has joined.")
+    P("friend placed next to you"); Show(L("Друг подключился."))
   end
   SendToClients("PLACED")
 end)
@@ -616,7 +726,7 @@ end
 local function FriendStateTick()
   friendState = {}
   if NetRole() ~= "server" then return end
-  for _, pc in ipairs(RemotePCs()) do
+  for _, pc in ipairs(AllRemotePCs()) do -- from the first moment, he falls while his PC is still loading
     local hero, state = pc.Pawn, pc.PlayerState
     if hero and hero:IsValid() and state and state:IsValid() then friendState[hero:GetAddress()] = state end
   end
@@ -686,7 +796,10 @@ if RegisterLoadMapPreHook then
     if worldData then Safe("worldData", ReplaceFile, SaveDir() .. cfg.CoopSlot .. ".sav", worldData) end
     myHero, ownHero, ownState, friendState = nil, nil, nil, {}
     Outgoing, WorldSentTo, PlacedFor, settingsChecked = nil, {}, {}, nil
+    friendKey, friendHero, refused, tries = nil, nil, {}, {}
+    Outbox = {} -- they were about the old world
     settingsFor, waitingCars = nil, {}
+    require("mirror").Forget()
     if Seats then Seats.Forget(); require("players").Forget(); require("items").Forget(); require("purse").Forget() end
   end)
 end
@@ -701,14 +814,20 @@ end
 local function Answer() if Try.first == nil then return "unknown" end; return Try.answered and "yes" or "no" end
 local Lost                  -- function: the friend is coming back by himself
 Waiting = function() return Try and not Try.answered end
--- 12 s for an address that is silent. The one that answers keeps the full 120 s: the host's PC may be slow.
+-- 12 s for an address that is silent, then the next one. v0.10.0: with one address the same again: every "open" takes a new
+-- port, and filters on the way often cut off just one pair of ports. One that has answered and then falls silent for 25 s is
+-- tried again itself: the host's PC may be slow, nothing is lost by it.
+local SILENT, STOPPED, SEARCH = 12, 25, 180
 local function NextAddress()
   local gi = GameInstance()
   if gi and gi.CurrentSaveSlot:ToString() ~= cfg.CoopSlot then searchFrom = nil; P("net: another file is chosen in the menu, the search stops"); return end
-  if os.time() - searchFrom >= 120 then P("net: no address answers"); Console("disconnect"); return end
-  pick = pick % #HostAddresses() + 1
+  if os.time() - searchFrom >= SEARCH then P("net: no address answers"); Console("disconnect"); return end
+  local same = Try.answered or #HostAddresses() == 1
+  if not same then pick = pick % #HostAddresses() + 1 end
   Try = nil
-  P("net: silence, trying the next address"); Console("open " .. JoinTarget())
+  local why = Lost() and L("Связь с хостом потеряна. Возвращаюсь к нему.") or whyNot
+  if why ~= "" then Show(why) end -- the search takes up to 3 minutes, without a text it looks like a hang
+  P("net: silence, trying " .. (same and "again from another port" or "the next address")); Console("open " .. JoinTarget())
 end
 local function KeepAddress() -- the address that worked goes first
   local all = HostAddresses()
@@ -718,20 +837,63 @@ local function KeepAddress() -- the address that worked goes first
   end
   pick = 1
 end
+-- v0.10.0: the game's own 60 s are too short for a slow PC that loads the map. Until now only a block in Engine.ini changed that.
+local FRIEND_WAITS, HOST_WAITS = 120, 300
+local function Patience(nd, seconds) if nd and nd.InitialConnectTimeout < seconds then nd.InitialConnectTimeout = seconds end end
+-- v0.10.0: silence. Only seconds in which the own game runs are counted: a game that loads a map hears nothing.
+local Join                  -- function, below
+local carsMute = false      -- friend: his cars say nothing now
+-- Inside a VPN a new port changes nothing, the filters on the way see only the VPN: the line comes back by itself. At 60 s the engine gives up.
+local function GiveUpAfter()
+  local ip = (HostAddresses()[pick] or ""):match("^[%d.]+")
+  return ip and Outside(ip) and STOPPED or 55
+end
+local function SilenceTick(game)
+  local role, friend = NetRole(), RemotePCs()[1]
+  local conn = role == "client" and inCoop and game and game.ServerConnection or role == "server" and friend and PlacedFor[PCKey(friend)] and friend.NetConnection
+  local last = conn and conn:IsValid() and conn.LastReceiveTime
+  if type(last) ~= "number" or last ~= Silence.last then Silence = { last = last, ran = 0, tick = os.time(), said = Silence.said }
+  else Silence.ran, Silence.tick = Silence.ran + math.min(os.time() - Silence.tick, 1), os.time() end
+  if role == "server" then
+    local now = Silence.ran >= 3 or nil
+    -- the way from the host may still be open: the friend cannot notice by himself that nothing of his arrives
+    if now ~= deaf and friend then friend:ClientMessage(PREFIX .. "DEAF|" .. (now and 1 or 0), FName("UTS"), 0.0) end
+    deaf = now
+  elseif not conn then deaf = nil end
+  local quiet = math.max(Silence.ran, role == "client" and deaf and os.time() - deaf + 3 or 0)
+  if role == "client" and Seats and (quiet >= 3 or carsMute) then carsMute = quiet >= 3; Seats.CarsTalk(not carsMute) end
+  if quiet == 0 then Silence.said = 0 end
+  if quiet - Silence.said >= 5 then
+    Silence.said = quiet
+    P("net: no packets for " .. quiet .. " s" .. (Silence.ran == 0 and ", the host does not hear me" or ""))
+    Show((role == "client" and L("Нет ответа от хоста ") or L("Нет ответа от друга ")) .. quiet .. L(" с"), 5)
+  end
+  -- a router or a filter on the way has dropped this pair of ports: a new "open" takes a new one, the host then lets the old one go
+  if role == "client" and quiet >= GiveUpAfter() then
+    Silence.ran, Silence.said, deaf = 0, 0, nil
+    P("net: coming back from a new port"); Join(true)
+  end
+end
+On("DEAF", function(yes) deaf = yes == "1" and os.time() or nil end)
 local lastClients = 0       -- host: number of incoming connections
 local hostSince, hostSaid, everClient = nil, 0, false -- host: heartbeat, proves that the server is alive
+local openedFrom = nil      -- host: his controller when he pressed Ctrl+F5; another one = the new world is there
 local function ConnTick()
   local game, pending = NetDrivers()
+  Patience(pending, FRIEND_WAITS)
+  if not pending then Safe("Silence", SilenceTick, game) end
+  Patience(game, game and game.ServerConnection and game.ServerConnection:IsValid() and FRIEND_WAITS or HOST_WAITS)
   if pending then
     local last = LastPacket(pending)
     if Try and Try.driver ~= DriverId(pending) then Try = nil end -- "coop" or Ctrl+F9 once more while connecting
     if not Try then
-      Try = { start = os.time(), first = last, answered = false, said = 0, driver = DriverId(pending), ran = 0, tick = os.time(), looks = 0 }
+      Try = { start = os.time(), first = last, answered = false, said = 0, driver = DriverId(pending), ran = 0, last = last, quiet = 0, tick = os.time(), looks = 0 }
       if not UseCoopSlot() then Console("disconnect") end -- also covers a plain "open <IP>"
-      pending.ResolutionConnectionTimeout = pending.InitialConnectTimeout -- 20 s is too short for a slow PC
+      pending.ResolutionConnectionTimeout = FRIEND_WAITS -- 20 s is too short for a slow PC
       P(string.format("net: connecting to host... (timeouts %.0f / %.0f s)", pending.InitialConnectTimeout, pending.ConnectionTimeout))
     end
     Try.looks = Try.looks + 1
+    if last ~= Try.last then Try.last, Try.quiet = last, Try.ran end
     if Try.looks == 2 then Try.first = last end -- the engine itself sets this time once right after the start
     if last and Try.first and last ~= Try.first and not Try.answered then
       Try.answered = true
@@ -743,7 +905,7 @@ local function ConnTick()
       Try.said = waited
       P("net: waiting " .. waited .. " s, answer from host: " .. Answer())
     end
-    if Try.ran >= 12 and searchFrom and Try.first and not Try.answered and #HostAddresses() > 1 then NextAddress() end
+    if searchFrom and Try.first and Try.ran - (Try.answered and Try.quiet or 0) >= (Try.answered and STOPPED or SILENT) then NextAddress() end
   elseif Try then
     local waited = os.time() - Try.start
     local ok = game and game.ServerConnection and game.ServerConnection:IsValid()
@@ -764,6 +926,8 @@ local function ConnTick()
     if n > 0 then everClient = true end
   end
   if NetRole() == "server" then
+    local pc = openedFrom and LocalPC()
+    if pc and PCKey(pc) ~= openedFrom then openedFrom, hostSince = nil, nil end -- look at the port again, he may have closed the program that held it
     if not hostSince then
       hostSince, hostSaid, everClient = os.time(), 0, false
       if DIRECT then HostCheck() end
@@ -783,11 +947,11 @@ end
 local pausedAlone = false   -- the host opened the menu before the friend came
 RegisterHook("/Script/Engine.GameplayStatics:SetGamePaused", function(_, _, paused)
   if NetRole() ~= "server" then return end
-  if #RemotePCs() > 0 then paused:set(false) end
+  if #AllRemotePCs() > 0 then paused:set(false) end -- also while he is still loading
   pausedAlone = paused:get()
 end)
 local function UnpauseTick()
-  if not pausedAlone or NetRole() ~= "server" or #RemotePCs() == 0 then return end
+  if not pausedAlone or NetRole() ~= "server" or #AllRemotePCs() == 0 then return end
   pausedAlone = false
   StaticFindObject("/Script/Engine.Default__GameplayStatics"):SetGamePaused(LocalPC(), false)
 end
@@ -835,7 +999,8 @@ end)
 -- ---------- mirrored interactions (v0.4) ----------
 local mirror = require("mirror")
 mirror.Init({
-  P = P, Safe = Safe, On = On,
+  P = P, Safe = Safe, On = On, After = After, NetRole = NetRole, LocalPC = LocalPC,
+  Placed = function() local pc = LocalPC(); return pc ~= nil and placedPC == PCKey(pc) end,
   Send = function(msg)
     local role = NetRole()
     if role == "server" then SendToClients(msg) elseif role == "client" then SendToServer(msg) end
@@ -847,7 +1012,7 @@ if cfg.Seats ~= false then
   Seats = require("seats")
   local api = {
     P = P, Safe = Safe, On = On, cfg = cfg, LocalHero = LocalHero, GameLoop = GameLoop, After = After,
-    NetRole = NetRole, LocalPC = LocalPC, RemotePCs = RemotePCs,
+    NetRole = NetRole, LocalPC = LocalPC, RemotePCs = RemotePCs, FriendHero = FriendHero,
     Placed = function() local pc = LocalPC(); return pc ~= nil and placedPC == PCKey(pc) end,
     Send = function(msg)
       local role = NetRole()
@@ -867,8 +1032,6 @@ end
 
 -- ---------- the game loads another map (v0.5.5) ----------
 -- Death and a new biome open the map without "listen", so the server was gone and the friend was out.
-local inCoop = false        -- friend: standing in the host's world
-local Back = nil            -- friend: lost the host without wanting it, { till, next }
 Lost = function() return Back ~= nil end
 RegisterHook("/Script/Engine.GameplayStatics:OpenLevel", function(_, _, level, _, options)
   local role, o = NetRole(), options:get():ToString()
@@ -889,7 +1052,7 @@ end)
 -- The tunnel to the next biome works for anybody who drives in, on each PC on its own. The game takes along only the
 -- car that the host drives himself. A car where he is a passenger, or that he has just left, would be lost with
 -- everything in it. boxStartFade makes the screen dark on the way and never bright again.
-local DRIVE_YOURSELF = "To enter the next biome, the host must drive the car."
+local DRIVE_YOURSELF = L("Чтобы попасть в новый биом, хост должен сам сесть за руль.")
 On("ZONE", function() Show(DRIVE_YOURSELF) end)
 local function Dist(a, b)
   a, b = a:K2_GetActorLocation(), b:K2_GetActorLocation()
@@ -932,7 +1095,7 @@ local function ZoneTick()
 end
 
 -- ---------- join ----------
-local function Join(quiet)
+function Join(quiet)
   local target = JoinTarget()
   if not target then P("no host address: open the console (F10) and type: coop <host IP>"); return end
   if NetRole() == "server" then P("you are the host, joining is for the friend"); return end
@@ -1040,8 +1203,8 @@ local function SlowTick()
     P("net role: " .. lastRole .. " -> " .. role)
     if role == "client" then Back = nil
     elseif lastRole == "client" and inCoop then
-      Back = { till = os.time() + 180, next = os.time() + 3 }
-      P("the connection with the host is lost, coming back to him (3 minutes)")
+      Back = { till = os.time() + 900, next = os.time() + 3 } -- the host may have to start his game again
+      P("the connection with the host is lost, coming back to him (15 minutes)")
     end
     inCoop = false
     lastRole = role
@@ -1067,7 +1230,7 @@ local function SlowTick()
       if not other then ShowFailed(whyNot) end
     elseif os.time() >= Back.next then
       Back.next = os.time() + 5
-      Show("Connection to the host lost. Going back."); Join(true)
+      Show(L("Связь с хостом потеряна. Возвращаюсь к нему.")); Join(true)
     end
   end
 end
@@ -1086,11 +1249,11 @@ RegisterKeyBind(Key.F5, {ModifierKey.CONTROL}, function()
     if sc and sc:IsValid() then
       if not WorldReady() then
         P("the world is still loading, press Ctrl+F5 again in a few seconds")
-        Show("The world is still loading. Press Ctrl+F5 in a few seconds."); return
+        Show(L("Мир ещё загружается. Нажмите Ctrl+F5 через несколько секунд.")); return
       end
       Safe("SavingGame", function() sc:SavingGame() end); P("host: game saved")
     end
-    After(1500, function() Console("open " .. cfg.ListenMap .. "?listen" .. (DIRECT and "?bIsLanMatch" or "")) end)
+    After(1500, function() openedFrom = LocalPC() and PCKey(LocalPC()); Console("open " .. cfg.ListenMap .. "?listen" .. (DIRECT and "?bIsLanMatch" or "")) end)
   end)
 end)
 RegisterKeyBind(Key.F9, {ModifierKey.CONTROL}, function() ExecuteInGameThread(function() Join() end) end)
@@ -1102,7 +1265,7 @@ RegisterConsoleCommandHandler("coop", function(_, params)
     list[i] = ParseAddress(params[i])
     if not list[i] then list = {}; break end
   end
-  if #list == 0 then P("usage: coop <host IP>, for example: coop 26.1.2.3"); Show("Example: coop 26.1.2.3"); return true end
+  if #list == 0 then P("usage: coop <host IP>, for example: coop 26.1.2.3"); Show(L("Пример: coop 26.1.2.3")); return true end
   local addr = table.concat(list, " ")
   pick = 1
   if ReplaceFile(AddressFile(), addr) then P("host address saved: " .. addr) else P("cannot save host address") end
