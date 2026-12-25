@@ -1,17 +1,17 @@
 ﻿UTS-Coop 0.10.1: UNDER the SAND for two players. Details
 ========================================================
 
-n1shtyak69 is the host: the player whose world is played. FRIEND is the player who joins.
-If another player hosts, that player follows the steps for n1shtyak69.
+HOST is the player whose world is played. FRIEND is the player who joins.
+Any player can be the HOST.
 
 THE MAIN THINGS
 - Both players have the same mod version: 0.10.1. Never mix it with an old one (0.5.3): that damages the FRIEND's save.
-- "File 3" in the game menu is used by the mod. n1shtyak69's world is downloaded there on the FRIEND's computer.
+- "File 3" in the game menu is used by the mod. The HOST's world is downloaded there on the FRIEND's computer.
   Do not keep an own world in "File 3".
 - The mod does not touch the FRIEND's own worlds in "File 1" and "File 2".
-- The progress is stored by n1shtyak69. Every time the FRIEND joins, the FRIEND gets n1shtyak69's world as it is now
+- The progress is stored by the HOST. Every time the FRIEND joins, the FRIEND gets the HOST's world as it is now
   and the FRIEND's own money.
-- If n1shtyak69's game closes or crashes, both go back to n1shtyak69's last save, the world and the FRIEND's money.
+- If the HOST's game closes or crashes, both go back to the HOST's last save, the world and the FRIEND's money.
 
 INSTALLATION
 Both players run 1_INSTALL.bat with the game closed. A copy of the saves goes to Documents\UTS-Coop-backup.
@@ -19,7 +19,7 @@ Both players run 1_INSTALL.bat with the game closed. A copy of the saves goes to
 BEFORE PLAYING, BOTH
 Run CHECK_NETWORK.cmd. It changes nothing, takes up to a minute and says in one line at the end what to do.
 
-HOW n1shtyak69 OPENS THE GAME
+HOW THE HOST OPENS THE GAME
 1. Run HOST_1_firewall_for_VPN.cmd once (to play over a VPN).
    If it finds rules that block the game, agree to turn them off: HOST_3 turns them on again.
 2. Turn on the VPN, start the game, load the world, wait half a minute.
@@ -29,23 +29,23 @@ HOW n1shtyak69 OPENS THE GAME
 
 HOW THE FRIEND JOINS
 1. Turn on the VPN, start the game, stay in the MAIN MENU.
-2. Open the console with ~ (or F10) and type what n1shtyak69 has sent: coop 26.1.2.3
+2. Open the console with ~ (or F10) and type what the HOST has sent: coop 26.1.2.3
    Several addresses are possible, with spaces: coop 26.1.2.3 100.70.1.2
    The mod tries them in turn and remembers the one that worked.
-3. The world loads TWICE: first to download n1shtyak69's world, then to play.
+3. The world loads TWICE: first to download the HOST's world, then to play.
    On a slow computer this takes up to three minutes. Do not press anything.
-4. n1shtyak69 sees "The friend has joined." and the FRIEND stands next to n1shtyak69.
+4. The HOST sees "The friend has joined." and the FRIEND stands next to the HOST.
 Next time Ctrl+F9 in the main menu is enough.
-Connection lost, or n1shtyak69's game was closed: the mod tries to bring the FRIEND back for up to 15 minutes. If not: Ctrl+F9.
+Connection lost, or the HOST's game was closed: the mod tries to bring the FRIEND back for up to 15 minutes. If not: Ctrl+F9.
 The game window does not appear within a minute: close the game in the Task Manager and start it again.
 The FRIEND's game crashed: start it and press Ctrl+F9 at once. The car is free as soon as the FRIEND is back,
 otherwise after about a minute.
 
 WAYS TO CONNECT, IN THIS ORDER
-1) Radmin VPN. Both are in one Radmin network, n1shtyak69's address starts with 26. This has been played with:
+1) Radmin VPN. Both are in one Radmin network, the HOST's address starts with 26. This has been played with:
    two countries, 47 minutes.
 2) ZeroTier, if Radmin does not connect. Both are in one ZeroTier network, the mod shows the address after Ctrl+F5.
-3) Without a VPN, by a direct address. n1shtyak69 runs HOST_2_without_VPN.cmd. It asks for the FRIEND's address on the
+3) Without a VPN, by a direct address. The HOST runs HOST_2_without_VPN.cmd. It asks for the FRIEND's address on the
    internet: the FRIEND opens 2ip.ru with the VPN off and sends the address, then the port is open only for the FRIEND.
    Just Enter opens the port for everybody. The script tells the address for the FRIEND. If it mentions CGNAT, this way
    is impossible. The FRIEND cannot join: run HOST_2 again and press Enter without an address. After playing: HOST_3_undo.cmd.
@@ -53,11 +53,11 @@ WAYS TO CONNECT, IN THIS ORDER
 Several addresses: the FRIEND types all of them with spaces, the mod finds the one that works.
 
 If the FRIEND uses zapret (a program that gets around internet blocking): usually it does no harm. Radmin does not connect:
-turn zapret off, wait until Radmin is connected, turn zapret on again. n1shtyak69's address does not answer: add it to the
+turn zapret off, wait until Radmin is connected, turn zapret on again. The HOST's address does not answer: add it to the
 exceptions of zapret (usually the file ipset-exclude.txt in the folder lists).
 
 KEYS
-Ctrl+F5  n1shtyak69: open the game for the FRIEND
+Ctrl+F5  HOST: open the game for the FRIEND
 Ctrl+F9  FRIEND: join again
 G        take the passenger seat of the nearest car, or leave it
 F6       write details to the log when something is wrong
@@ -67,48 +67,48 @@ Texts of the mod in Russian: in the file ue4ss\Mods\UTSCoop\Scripts\config.lua s
 SHARED BY BOTH
 - Cars: place, driving, engine, fuel, wear, colour, lights, trailer. Either player can drive.
 - Doors, drawers, light, TV, record player, containers, cardboard boxes: in the house and in places along the road.
-  What the host has opened before the FRIEND joins is open for the FRIEND too. The car radio is shared as well.
-- Time of day: n1shtyak69's clock counts. If the FRIEND sleeps, the clock goes back to n1shtyak69's time.
-  If n1shtyak69 sleeps, the time moves for both.
+  What the HOST has opened before the FRIEND joins is open for the FRIEND too. The car radio is shared as well.
+- Time of day: the HOST's clock counts. If the FRIEND sleeps, the clock goes back to the HOST's time.
+  If the HOST sleeps, the time moves for both.
 - The players see each other: standing, moving and in the car. The look comes from the FRIEND's own save
   ("File 1" or "File 2").
-- Weather: n1shtyak69's game chooses it for both.
-- Things: whatever one takes, puts down, throws or uses up, the other one sees. If both grab the same thing, n1shtyak69 gets it.
+- Weather: the HOST's game chooses it for both.
+- Things: whatever one takes, puts down, throws or uses up, the other one sees. If both grab the same thing, the HOST gets it.
 - Shop and vending machine: a sold thing disappears for both, the buyer pays.
 - Car parts: either player can take them off and put them on.
 - "Restore the car" in the pause menu turns the car over for both, the one who pressed it pays.
 
 SEPARATE FOR EACH (not a bug)
-- Money, health, hunger, thirst, sleep and look. The FRIEND's money and needs are saved together with n1shtyak69's world.
+- Money, health, hunger, thirst, sleep and look. The FRIEND's money and needs are saved together with the HOST's world.
   The first time in a world the FRIEND has 2500, as in a new game.
 - Things in the hands: the other player does not see what exactly is held. If the FRIEND leaves with things in the hands,
-  they are laid down next to n1shtyak69 (if n1shtyak69 is driving, as soon as n1shtyak69 gets out).
+  they are laid down next to the HOST (if the HOST is driving, as soon as the HOST gets out).
 - Car doors, hood and trunk: each player sees open only what that player has opened.
 
 RULES THAT PREVENT TROUBLE
-- n1shtyak69 drives the car through the tunnel to a new biome. The FRIEND rides along or stays near.
+- The HOST drives the car through the tunnel to a new biome. The FRIEND rides along or stays near.
   After the tunnel the FRIEND loses the connection for a moment and the world loads again, about a minute.
   The FRIEND comes back without doing anything.
 - Do not take a second car along: it stays at home.
-- n1shtyak69 does not press Ctrl+F5 while the world is still loading.
+- The HOST does not press Ctrl+F5 while the world is still loading.
 - The game itself saves the world only when loading, in a tunnel, on the way home and when leaving through the menu.
-  In a long session n1shtyak69 should press Ctrl+F5 once an hour. The world is saved and loaded again,
+  In a long session the HOST should press Ctrl+F5 once an hour. The world is saved and loaded again,
   the FRIEND comes back after about a minute.
 - Cannot leave the driver's seat: a wall or a rock is right at the door. Drive a metre away.
-- When the FRIEND drives, n1shtyak69's car takes less damage from a crash than the FRIEND sees.
+- When the FRIEND drives, the HOST's car takes less damage from a crash than the FRIEND sees.
 
 TEXTS ON THE SCREEN
-"The server is open, but no VPN is on": n1shtyak69 turns on the VPN and presses Ctrl+F5 again.
+"The server is open, but no VPN is on": the HOST turns on the VPN and presses Ctrl+F5 again.
 "No VPN is on: this address works only inside one home network": useless for a FRIEND in another home, turn on the VPN.
 "The game port 7777 is taken by ...": close that program and press Ctrl+F5 again. If it is the game itself, a second copy is open.
 "No answer from the host (friend) for 10 s": the line is interrupted. Do not press anything: it comes back, or after about
 a minute the FRIEND joins anew by itself.
 "The host's world arrived damaged": the FRIEND presses Ctrl+F9.
 "The host already plays with another friend": the mod is made for two.
-"The firewall has no rule UTS-Coop" or "The firewall will not let the friend in": n1shtyak69 runs HOST_1_firewall_for_VPN.cmd.
+"The firewall has no rule UTS-Coop" or "The firewall will not let the friend in": the HOST runs HOST_1_firewall_for_VPN.cmd.
 "You have no VPN address like the host's": the FRIEND turns on the same VPN and joins the same network.
 "The host's computer does not answer": check the address and the VPN on both sides, then try again anyway.
-"The host's computer is online, but the game on it is silent": Ctrl+F5 was not pressed or n1shtyak69's firewall blocks it.
+"The host's computer is online, but the game on it is silent": Ctrl+F5 was not pressed or the HOST's firewall blocks it.
 "The host does not answer: ... UDP port 7777 is closed on the host's router": way 3 (without a VPN) is not set up.
 "zapret is running": see WAYS TO CONNECT.
 "Different mod versions": install the same version on both computers.
@@ -119,7 +119,7 @@ a minute the FRIEND joins anew by itself.
 KNOWN ISSUES IN 0.10.1
 - A player who crouches or sits on a chair just looks lower, the legs go into the ground.
 - A passenger holds the hands as if on a steering wheel.
-- On a bad connection, when the FRIEND drives and n1shtyak69 stands in the truck bed, the FRIEND may see n1shtyak69 tremble.
+- On a bad connection, when the FRIEND drives and the HOST stands in the truck bed, the FRIEND may see the HOST tremble.
 - The in-game voice has not been tested.
 
 WHAT HAS BEEN TESTED
@@ -135,7 +135,7 @@ HOW TO REMOVE THE MOD
 3. If the FRIEND had an own world in "File 3": in the folder %LOCALAPPDATA%\UnderTheSandREDUX\Saved\SaveGames
    delete UTSR_SaveSlot_3.sav and rename UTSR_SaveSlot_3.sav.bak to UTSR_SaveSlot_3.sav.
    Steam Cloud may ask which version to keep: choose the one on the computer.
-4. n1shtyak69 runs HOST_3_undo.cmd: it removes the firewall rule and the port forwarding, and turns the rules on again
+4. The HOST runs HOST_3_undo.cmd: it removes the firewall rule and the port forwarding, and turns the rules on again
    that HOST_1 or HOST_2 turned off.
 
 HOW TO REPORT A PROBLEM

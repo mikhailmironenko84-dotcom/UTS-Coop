@@ -1,8 +1,8 @@
-﻿UTS-Coop 0.10.1: UNDER the SAND for two players. Guide for the host (n1shtyak69)
-================================================================================
+﻿UTS-Coop 0.10.1: UNDER the SAND for two players. Guide for the HOST
+===================================================================
 
-n1shtyak69 is the host: the player whose world is played. FRIEND is the player who joins.
-If another player hosts, that player follows the steps for n1shtyak69.
+HOST is the player whose world is played. FRIEND is the player who joins.
+Any player can be the HOST.
 
 BEFORE THE FRIEND JOINS
 1. Close the game.
@@ -31,13 +31,13 @@ FIRST TEST, 10-15 MINUTES
 [ ] A door along the road (shop, gas station) opened by one player is open for the other, both ways round
 [ ] A thing dropped by one player can be picked up by the other
 [ ] Shop: the thing disappears for both, only the buyer pays
-[ ] n1shtyak69 drives, the FRIEND is the passenger: the camera does not shake
-[ ] The FRIEND drives, n1shtyak69 is the passenger
+[ ] The HOST drives, the FRIEND is the passenger: the camera does not shake
+[ ] The FRIEND drives, the HOST is the passenger
 [ ] Weather and time are the same
 [ ] The FRIEND drives and stops, closes the game with Alt+F4, starts it again, Ctrl+F9: back, and the car is free
 [ ] The FRIEND turns the internet off for 10 seconds: both see "No answer", then the game goes on
 [ ] The FRIEND leaves to the menu, waits a minute and joins with Ctrl+F9: the money is the same
-[ ] n1shtyak69 presses Ctrl+F5: the FRIEND comes back without doing anything
+[ ] The HOST presses Ctrl+F5: the FRIEND comes back without doing anything
 
 IF THE FRIEND CANNOT JOIN
 - Is the FRIEND online in Radmin? If not and zapret is used: turn zapret off, connect Radmin,
@@ -49,6 +49,6 @@ IF THE FRIEND CANNOT JOIN
   of the FRIEND (the FRIEND opens 2ip.ru with the VPN off and sends the address). After playing, HOST_3 undoes it.
 
 IMPORTANT
-- n1shtyak69 drives through the tunnel.
+- The HOST drives through the tunnel.
 - Press Ctrl+F5 once an hour: the game itself saves the world rarely.
 - If the FRIEND's game crashed, the FRIEND should join no sooner than one minute later.
