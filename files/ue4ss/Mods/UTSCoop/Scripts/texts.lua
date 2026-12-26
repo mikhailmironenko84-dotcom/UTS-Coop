@@ -3,6 +3,8 @@ return {
   en = {
     ["Чтобы попасть в новый биом, хост должен сам сесть за руль."] =
       "To enter the next biome, the host must drive the car.",
+    ["Вы за рулём. Сначала выйдите из машины, потом нажмите G."] =
+      "You are driving. Get out of the car first, then press G.",
     ["Связь с хостом потеряна. Возвращаюсь к нему."] =
       "Connection to the host lost. Going back.",
     ["Мир ещё загружается. Нажмите Ctrl+F5 через несколько секунд."] =

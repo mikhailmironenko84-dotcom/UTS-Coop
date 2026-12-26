@@ -1,11 +1,11 @@
-﻿UTS-Coop 0.12.0: UNDER the SAND for two players. Details
+﻿UTS-Coop 0.12.1: UNDER the SAND for two players. Details
 ========================================================
 
 HOST is the player whose world is played. FRIEND is the player who joins.
 Any player can be the HOST.
 
 THE MAIN THINGS
-- Both players have the same mod version: 0.12.0. Never mix it with an old one (0.5.3): that damages the FRIEND's save.
+- Both players have the same mod version: 0.12.1. Never mix it with an old one (0.5.3): that damages the FRIEND's save.
 - "File 3" in the game menu is used by the mod. The HOST's world is downloaded there on the FRIEND's computer.
   Do not keep an own world in "File 3".
 - The mod does not touch the FRIEND's own worlds in "File 1" and "File 2".
@@ -102,6 +102,8 @@ RULES THAT PREVENT TROUBLE
   before driving on: the FRIEND's car stands in front.
 - Two cars of the same model: after a tunnel the players may find themselves in each other's car. Nothing is lost, just swap.
 - The HOST does not press Ctrl+F5 while the world is still loading.
+- The free camera of the game (console: ToggleDebugCamera) is switched off with the same command. While the FRIEND looks through it,
+  the HOST sees the FRIEND stand still.
 - The game itself saves the world only when loading, in a tunnel, on the way home and when leaving through the menu.
   In a long session the HOST should press Ctrl+F5 once an hour. The world is saved and loaded again,
   the FRIEND comes back after about a minute.
@@ -130,15 +132,16 @@ a minute the FRIEND joins anew by itself.
 "Could not join the host. Ctrl+F9: try again": read the reason below this line, fix it, press Ctrl+F9.
 "Connection to the host lost. Going back": do not press anything, wait up to 15 minutes.
 
-KNOWN ISSUES IN 0.12.0
+KNOWN ISSUES IN 0.12.1
 - On a bad connection, when the FRIEND drives and the HOST stands in the truck bed, the FRIEND may see the HOST tremble.
 - The in-game voice has not been tested.
 
 WHAT HAS BEEN TESTED
 Version 0.9.3: one session of about 45 minutes between two countries with two Steam accounts, no disconnects outside
-the loading of a tunnel. Since then the doors, the connection and the figures of the players were reworked and tested in two
-copies of the game on one computer with a simulated bad connection. The news of 0.12 (view of the passenger, trailer behind the
-FRIEND, second car through the tunnel, crashes of two cars) have been tested only that way too.
+the loading of a tunnel. The version before this one: almost two hours between England and Russia over Radmin VPN, in one car, no
+crashes of the game. What went wrong there (a player who got out of a leaning car went on lying and "falling") is corrected here.
+This version itself has been tested in two copies of the game on one computer with a simulated bad connection. A trailer behind the
+FRIEND, a second car through the tunnel and crashes of two cars have not been tried between two homes yet.
 ZeroTier, Tailscale and playing without a VPN have not been tested between two homes.
 
 TURN OFF PARTS OF 0.12

@@ -1,7 +1,7 @@
 -- UTSCoop v0.11.0: co-op core for UNDER the SAND (UE4SS Lua).
 -- Ctrl+F5 = host (saves, then listen server). Ctrl+F9 = join host from config.lua. F6 = UTSCoopProbe.
 -- Bus: server->client PlayerController:ClientMessage, client->server PlayerController:ServerChangeName.
-local VERSION = "0.12.0"
+local VERSION = "0.12.1"
 local PREFIX = "UTS|"
 local CHUNK = 4000           -- base64 chars per message
 local SEND_PER_TICK = 4      -- messages per 100 ms
@@ -28,11 +28,21 @@ local function After(ms, f)
   ExecuteWithDelay(ms, function() ExecuteInGameThread(f) end)
 end
 
+-- v0.12.1: the free camera (console: ToggleDebugCamera) is one more controller on this PC, and it came first in the list: the mod took it for a new
+-- world. It had no console commands of its own either, so the same command could not switch it off again (first real game, 26.12.2026)
+local flying = false
+local function IsCamera(pc)
+  if not pc:GetFullName():find("^DebugCameraController ") then return false end
+  if not pc.CheatManager:IsValid() then pc.CheatManager = StaticConstructObject(StaticFindObject("/Script/Engine.CheatManager"), pc) end
+  flying = pc.Player:IsValid()
+  return true
+end
 local function LocalPC()
   local all = FindAllOf("PlayerController")
   if not all then return nil end
+  flying = false
   for _, pc in ipairs(all) do
-    if pc:IsValid() and pc:IsLocalPlayerController() then return pc end
+    if pc:IsValid() and pc:IsLocalPlayerController() and not IsCamera(pc) then return pc end
   end
   return nil
 end
@@ -395,6 +405,7 @@ local function FlushOutbox()
   if NetRole() == "client" then -- v0.10.0: the host hears only a friend whom he has welcomed. Until then the messages wait
     local pc = LocalPC()
     if not pc or WelcomedPC ~= PCKey(pc) then return end
+    if flying then return end -- v0.12.1: the engine sends nothing for him while he looks through the free camera
   end
   local n = 0
   while #Outbox > 0 and n < SEND_PER_TICK do
@@ -653,7 +664,7 @@ On("READY", function(again, fromPC)
   if not (host and hero and hero:IsValid()) or not WorldReady() then return end -- the friend asks again
   local key = PCKey(fromPC)
   if again == "1" or not PlacedFor[key] then
-    local at, turn = host:K2_GetActorLocation(), host:K2_GetActorRotation()
+    local at, turn = host:K2_GetActorLocation(), { Pitch = 0, Yaw = host:K2_GetActorRotation().Yaw, Roll = 0 } -- v0.12.1: not the lean of the car the host sits in
     local done = false
     local car = host:GetAttachParentActor()
     local seated = car and car:IsValid()
@@ -1040,7 +1051,7 @@ if cfg.Seats ~= false then
   Seats = require("seats")
   local api = {
     P = P, Safe = Safe, On = On, cfg = cfg, LocalHero = LocalHero, GameLoop = GameLoop, After = After,
-    NetRole = NetRole, LocalPC = LocalPC, RemotePCs = RemotePCs, FriendHero = FriendHero, FixTrailers = FixTrailers, HookOnce = HookOnce,
+    NetRole = NetRole, LocalPC = LocalPC, RemotePCs = RemotePCs, FriendHero = FriendHero, FixTrailers = FixTrailers, HookOnce = HookOnce, Show = Show, L = L,
     Placed = function() local pc = LocalPC(); return pc ~= nil and placedPC == PCKey(pc) end,
     Send = function(msg)
       local role = NetRole()

@@ -1,4 +1,4 @@
-﻿UTS-Coop 0.12.0: UNDER the SAND for two players. Guide for the HOST
+﻿UTS-Coop 0.12.1: UNDER the SAND for two players. Guide for the HOST
 ===================================================================
 
 HOST is the player whose world is played. FRIEND is the player who joins.
@@ -7,7 +7,7 @@ Any player can be the HOST.
 BEFORE THE FRIEND JOINS
 1. Close the game.
 2. Run 1_INSTALL.bat. It saves a copy of the saves to Documents\UTS-Coop-backup and installs the mod.
-   Wait for the lines "version 0.12.0" and "DONE".
+   Wait for the lines "version 0.12.1" and "DONE".
 3. Run HOST_1_firewall_for_VPN.cmd once, also if it was run for an older version: now it lets the connection
    check (ping) in as well. Players can get in only from a VPN and the home network. If it asks about rules that
    block the game, type YES: HOST_3 turns them on again.
@@ -45,7 +45,7 @@ FIRST TEST, 10-15 MINUTES
 IF THE FRIEND CANNOT JOIN
 - Is the FRIEND online in Radmin? If not and zapret is used: turn zapret off, connect Radmin,
   turn zapret on again.
-- Online, but cannot join: was HOST_1 run? Was Ctrl+F5 pressed? Do both have version 0.12.0?
+- Online, but cannot join: was HOST_1 run? Was Ctrl+F5 pressed? Do both have version 0.12.1?
 - Press Ctrl+F9 again after half a minute.
 - Radmin does not work at all: both install ZeroTier and join one network, the mod shows the address after Ctrl+F5.
 - ZeroTier does not work either: HOST_2_without_VPN.cmd. It opens a port to the internet, better only for the address

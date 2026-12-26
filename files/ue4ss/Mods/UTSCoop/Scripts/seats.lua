@@ -2,6 +2,7 @@
 -- friend can drive (car ownership handed to the friend), passenger seat on G, one driver at a time.
 local M = {}
 local P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, FriendHero, Placed, cfg, FixTrailers
+local Show, L -- v0.12.1
 local After -- v0.9.3: never ExecuteWithDelay, it runs beside the game thread and breaks the Lua state
 
 local Driving = {}      -- carClass -> "host" | "friend"
@@ -103,8 +104,25 @@ local function AttachHero(hero, car, localPos)
   hero:K2_AttachToActor(car, FName("None"), 1, 1, 1, false) -- keep world
 end
 
+-- v0.12.1: he leans with the car, and on foot the engine turns only the direction in which he looks. A lean that he brought out of the car stayed for
+-- ever: he lay on his side, his capsule found no ground and he went on falling (first real game, 26.12.2026)
+local function Leans(hero) local r = hero:K2_GetActorRotation(); return math.abs(r.Pitch) > 1 or math.abs(r.Roll) > 1 end
+local function Upright(hero) if Leans(hero) then hero:K2_SetActorRotation({ Pitch = 0, Yaw = hero:K2_GetActorRotation().Yaw, Roll = 0 }, true) end end
+local function Stands(hero) return not hero:GetAttachParentActor():IsValid() and not hero.CapsuleComponent:IsSimulatingPhysics(FName("None")) end -- while he dies the game itself lets him fall over
+local function LeanTick() -- whoever leans without a car, for whatever reason
+  if NetRole() == "standalone" then return end
+  for _, hero in pairs({ LocalHero(), FriendHero() }) do
+    if Leans(hero) and Stands(hero) then
+      Upright(hero)
+      if hero.CharacterMovement.MovementMode == 3 then hero.CharacterMovement:SetMovementMode(1, 0) end
+      P("seats: somebody leaned without a car, straightened up")
+    end
+  end
+end
+
 local function DetachHero(hero, worldPos)
   hero:K2_DetachFromActor(1, 1, 1)
+  Upright(hero)
   if worldPos then hero:K2_SetActorLocation(worldPos, false, {}, true) end
   hero:SetActorEnableCollision(true)
   Corrected(hero, true)
@@ -113,9 +131,10 @@ end
 
 local function ExitPoint(car)
   -- right side of the car, 2.2 m from the centre, at car height + 1 m
-  local r = car:GetActorRightVector()
-  local o = car:K2_GetActorLocation()
-  return V(o.X + r.X * 220, o.Y + r.Y * 220, o.Z + 100)
+  local r, o = car:GetActorRightVector(), car:K2_GetActorLocation()
+  if r.X ^ 2 + r.Y ^ 2 < 0.5 then local u = car:GetActorUpVector(); r = V(-u.X, -u.Y, 0) end -- v0.12.1: it lies on its side, the right side is above or below: out at its belly
+  local flat = 220 / math.sqrt(r.X ^ 2 + r.Y ^ 2)
+  return V(o.X + r.X * flat, o.Y + r.Y * flat, o.Z + 100 + math.max(0, r.Z) * flat) -- the ground on that side may be higher
 end
 
 -- ---------- car netcode (vehicle plugin) ----------
@@ -199,7 +218,7 @@ local function SitPassenger(car) -- car: this very one, however fast it drives; 
     return
   end
   local okIn, inCar = pcall(function() return hero.ImInCar end)
-  if okIn and inCar and inCar:IsValid() then P("seats: already driving"); return end
+  if okIn and inCar and inCar:IsValid() then P("seats: already driving"); Show(L("Вы за рулём. Сначала выйдите из машины, потом нажмите G.")); return end
   local pawn = LocalPC().Pawn -- just out of the driver's seat: the game gives him his hero back a moment later and would let him fall out of this one
   if pawn and pawn:IsValid() and pawn:GetAddress() ~= hero:GetAddress() then return end
   car = car or NearestCar(hero, 450)
@@ -1011,7 +1030,7 @@ function M.Leave() -- true when the player was sitting in a car or on a chair
 end
 
 function M.Init(api)
-  After = api.After
+  After, Show, L = api.After, api.Show, api.L
   P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, FriendHero, Placed, cfg, FixTrailers = api.P, api.Safe, api.Send, api.NetRole, api.LocalPC, api.RemotePCs, api.LocalHero, api.FriendHero, api.Placed, api.cfg, api.FixTrailers
   api.On("PAX_ON", OnPaxOn); api.On("PAX_OFF", OnPaxOff)
   api.On("ENG", OnEngine); api.On("KEY", OnKey); api.On("FILL", OnFill)
@@ -1028,7 +1047,7 @@ function M.Init(api)
   end)
   if cfg.PassengerView ~= false then GameLoop(16, function() if Seated then Safe("seats.view", PassengerView) end end) end
   GameLoop(250, function() Safe("seats.drive", DriveTick) end)
-  GameLoop(500, function() Safe("seats.caps", CapTick) end)
+  GameLoop(500, function() Safe("seats.caps", CapTick); Safe("seats.lean", LeanTick) end)
   local second = false
   GameLoop(500, function() -- each of them once a second, but in two halves: 5 ms at once are too many for one picture
     second = not second

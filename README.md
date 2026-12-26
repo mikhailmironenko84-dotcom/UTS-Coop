@@ -4,7 +4,7 @@ A co-op mod that lets **two players** travel through **UNDER the SAND** together
 
 The game itself is made for one player. With the mod one player opens their world and the other one joins it over the internet. From then on both see each other, drive the same car, open the same doors, pick up the same things and shop in the same store.
 
-**[Download UTS-Coop_v0.12.0_EN.zip](download/UTS-Coop_v0.12.0_EN.zip?raw=true)**: the same archive for both players. Version 0.12.0, a test version.
+**[Download UTS-Coop_v0.12.1_EN.zip](download/UTS-Coop_v0.12.1_EN.zip?raw=true)**: the same archive for both players. Version 0.12.1, a test version.
 
 Unofficial, not connected with the developer of the game. Both players need their own copy of the game on Steam.
 
@@ -77,11 +77,19 @@ Step by step: [guide for the HOST](HOST_GUIDE.txt), [guide for the FRIEND](FRIEN
 - A long push into the side of the other car with full throttle can turn it over. "Restore the car" in the pause menu helps.
 - Two cars of the same model may swap their drivers in a tunnel. Nothing is lost.
 - The in-game voice has not been tested. Use Discord or Telegram.
-- Version 0.12.0 has been tested in two copies of the game on one computer with a simulated bad connection. Between two homes only 0.9.3 has been played so far: one session of about 45 minutes over Radmin VPN.
+- The driver cannot get out of a car that lies on its side, as in the game itself. "Restore the car" in the pause menu helps.
+- The version before this one was played between two homes for almost two hours: England and Russia, over Radmin VPN, in one car. Version 0.12.1 itself has been tested in two copies of the game on one computer with a simulated bad connection. A trailer behind the FRIEND, two cars at once and their collisions have not been tried between two homes yet.
 
 Something went wrong: leave the game and, without starting it again, run `3_COLLECT_LOG.bat`. The log contains the VPN addresses of the players.
 
-## New in 0.12.0
+## New in 0.12.1
+
+- A player who gets out of a leaning, overturned or moving car stands upright. Before, the player could go on lying and "falling" for ever.
+- Out of a car that lies on its side the passenger steps out next to it, not into it.
+- The free camera of the game can be switched off with the same command and no longer confuses the mod.
+- G at the wheel says that you have to get out first.
+
+## New in 0.12
 
 - Two cars at once, also of the same model. The second one goes through the tunnel when the FRIEND sits at its wheel.
 - The FRIEND can tow a trailer at full speed.
