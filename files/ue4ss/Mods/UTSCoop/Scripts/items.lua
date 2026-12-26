@@ -18,6 +18,7 @@ local Queue = {}    -- things still to be looked at in this round
 local Gone = {}     -- number -> not found once
 local Said = {}     -- number -> how often the host has told the friend who has it: "TAKE", "PUT", "NO"
 local Wheel = {}    -- number -> it is a wheel. To ask every thing for its class each round takes too long
+local his, mine = "", nil -- number of what the other one holds in his hand (v0.11.0); what he has been told of the own hand
 local count, ready, asked, world, calm = 0, false, false, nil, 0
 
 -- ---------- helpers ----------
@@ -45,13 +46,34 @@ end
 local function Condition(i, wheel)
   if wheel == nil then wheel = IsWheel(i) end
   local t = {}
-  i.Parameters_Current:ForEach(function(k, v) t[#t + 1] = k:get():ToString() .. "=" .. math.floor(v:get()) end)
+  i.Parameters_Current:ForEach(function(k, v)
+    local name, value = k:get():ToString(), math.floor(v:get())
+    if name == "FireTime" then -- a flare, 20 steps a second, 2000 is an unused one. Told in hundreds, rounded up: rounded down, both would drive each other to the end
+      if value < 2000 then value = math.min(math.ceil(value / 100) * 100, 1999) end
+      if i.IsProcess then
+        t[#t + 1] = "Burns=1"
+        if not i.PAR_FlareSmokeSmall.bIsActive then i.PAR_FlareSmokeSmall:Activate(true) end -- lit far away the engine leaves the smoke out for ever
+      end
+    end
+    t[#t + 1] = name .. "=" .. value
+  end)
+  local hue = Seats.Hue(i) -- v0.11.0
+  if hue then t[#t + 1] = "Hue=" .. hue end
   table.sort(t)
   return table.concat(t, "/") .. (wheel and Seats.What(i):match("%+.*") or "")
 end
+local function SetHue(i, want)
+  local hue = want:match("Hue=(%d+)")
+  if hue and hue ~= Seats.Hue(i) then Seats.Hue(i, hue) end
+end
 local function SetCondition(i, want)
   if want == Condition(i) then return end
-  for k, v in want:gmatch("([^=/]+)=(%-?%d+)") do i:SetParameterCurrent(k, tonumber(v), false, 0) end
+  SetHue(i, want)
+  if want:find("Burns=1", 1, true) and not i.IsProcess and not want:find("FireTime=0", 1, true) then -- v0.11.0
+    i:SetParameterCurrent("FireTime", 2000, false, 0); i:DoUseFromHandToHero() -- the game lights only an unused one
+    i.PostProcess:SetVisibility(false, false) -- the glare on the screen is for the one who holds it
+  end
+  for k, v in want:gmatch("([^=/]+)=(%-?%d+)") do if k ~= "Burns" and k ~= "Hue" then i:SetParameterCurrent(k, tonumber(v), false, 0) end end
   if NetRole() == "client" and IsWheel(i) then Seats.WithHostHands(function() Seats.Dress(i, want) end) end
 end
 -- News is on its way for a while. The friend says with every "TAKE" how much he has heard about the thing. If the host has said
@@ -190,6 +212,7 @@ local function NewNo() count = count + 1; return (NetRole() == "server" and "h" 
 local function Forget()
   Items, Away, Held, Selling, Bought, Hot, Told, Queue, Gone, Said, Wheel = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
   count, ready, asked, calm = 0, false, false, 0
+  his, mine = "", nil -- the numbers will be new ones
 end
 local function Drop(no) Items[no], Away[no], Held[no], Selling[no], Bought[no], Hot[no], Told[no], Gone[no], Said[no], Wheel[no] = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil end
 
@@ -306,7 +329,7 @@ local function HandsTick()
     end
     if no then
       held[no] = i
-      local condition = Held[no] and NetRole() == "client" and Condition(i)
+      local condition = Held[no] and Condition(i)
       if condition and condition ~= Told[no][2] then Told[no][2] = condition; Send("STATE|" .. no .. "|" .. condition) end
     end
   end
@@ -333,17 +356,71 @@ end
 -- ---------- things in the bed ----------
 -- The game fastens them when somebody sits down at the wheel, but only on his PC. The same has to happen on the other one.
 local Fastened = {} -- cars where that was done here for the other player
-local function BedTick()
-  local other = NetRole() == "server" and "friend" or "host"
-  for key, car in pairs(Seats.CarsByKey()) do
-    local who = Seats.Driver(car)
-    if who == other then
-      if #car.LockedItems == 0 then car:LockTrunkItems(); Fastened[key] = true end
-    else
-      if Fastened[key] and not who then car:UnlockTrunkItems() end
-      Fastened[key] = nil
+-- v0.12.0: the game fastens the things in the bed once, when somebody sits down at the wheel. What was laid in afterwards hung in the air at the friend, fell off a trailer
+-- on the way, and held it (run168). The host fastens it too, and tells the friend where in the bed each one lies
+local InBed = {} -- host: number -> told that it is fastened
+local function Late(car) -- a thing lies still in the bed or on the trailer and is not fastened
+  local class, speed = StaticFindObject("/Game/_ITEMS/__ITEM_Parent.__ITEM_Parent_C"), car:GetVelocity()
+  local trailer = car.MyTrailer and car.MyTrailer:IsValid() and car.MyTrailer
+  for _, box in ipairs({ car.ItemsLocker or false, trailer and trailer.boxItemsLocker }) do
+    local there = {}
+    if box and box:IsValid() then box:GetOverlappingActors(there, class) end
+    for _, e in ipairs(there) do
+      local i = e:get()
+      if Alive(i) and No(i) and not Hot[No(i)] and not Away[No(i)] and not Parent(i) and not i.InHand and not i.IsSelling then
+        local v = i:GetVelocity()
+        if (v.X - speed.X) ^ 2 + (v.Y - speed.Y) ^ 2 + (v.Z - speed.Z) ^ 2 < 30 ^ 2 then return true end
+      end
     end
   end
+  return false
+end
+local function BedTick()
+  local server, on = NetRole() == "server", cfg.FriendTrailer ~= false
+  local other, told, news = server and "friend" or "host", {}, {}
+  for key, car in pairs(Seats.CarsByKey()) do
+    local who, new = Seats.Driver(car), Seats.NewTrailer(car)
+    if server and on and who and Late(car) then new = true end
+    if who == other then
+      if new or #car.LockedItems == 0 then car:LockTrunkItems(); Fastened[key] = true end
+      Fastened[key] = Fastened[key] or on
+    else
+      if new and who then car:LockTrunkItems() end
+      local v = on and Fastened[key] and not who and car:GetVelocity()
+      if not (v and v.X ^ 2 + v.Y ^ 2 > 100 ^ 2) then -- the driver's game is gone, but the car still rolls: when it braked, everything flew out of the bed (run169)
+        if Fastened[key] and not who then car:UnlockTrunkItems() end
+        Fastened[key] = nil
+      end
+    end
+    for n = 1, server and on and who and #car.LockedItems or 0 do
+      local i = car.LockedItems[n]
+      local no, to = Alive(i) and No(i), Alive(i) and Parent(i)
+      if no and to and not i.InHand then
+        told[no] = true
+        local l, r = i.RootComponent.RelativeLocation, i.RootComponent.RelativeRotation
+        if not InBed[no] then news[#news + 1] = string.format("%s|%s|%s|%.1f,%.1f,%.1f,%.1f,%.1f,%.1f", no, key, Same(to, car) and "car" or "trailer", l.X, l.Y, l.Z, r.Pitch, r.Yaw, r.Roll) end
+      end
+    end
+  end
+  InBed = told
+  SendAll("BED|", news)
+end
+local function OnBed(rest)
+  local cars = {}
+  for no, key, on, place in rest:gmatch("([^|;]+)|([^|;]+)|([^|;]+)|([^|;]+)") do
+    local i, car = Items[no], Seats.CarByKey(key)
+    if car and Seats.NewTrailer(car) then cars[key] = car end -- he has just come in: this can be here before the first look at the car
+    local to = car and (on == "car" and car or car.MyTrailer)
+    if NetRole() == "client" and ready and Alive(i) and not Held[no] and not Away[no] and not i.InHand and to and to:IsValid() then
+      local t = Numbers(place)
+      i.StaticMesh:SetSimulatePhysics(false)
+      i:K2_AttachToActor(to, FName("None"), 1, 1, 1, false)
+      i:K2_SetActorRelativeLocation(V(t[1], t[2], t[3]), false, {}, true)
+      i:K2_SetActorRelativeRotation({ Pitch = t[4], Yaw = t[5], Roll = t[6] }, false, {}, true)
+      cars[key] = car
+    end
+  end
+  for key, car in pairs(cars) do car:LockTrunkItems(); Fastened[key] = true end
 end
 
 -- ---------- the round ----------
@@ -425,11 +502,86 @@ local function WithTick() -- host: the friend's things sit on him; the friend is
   rode = car
 end
 
+-- ---------- what the other player holds (v0.11.0) ----------
+-- The thing itself stays hidden and hangs on the host's hero, see Hang. In the hand of the figure is only its picture, so the
+-- lists of things know nothing of it and no save can get it.
+local Pos = require("pose")
+local HAND = { 0.3270, -0.6381, 0.1463, 0.6815 } -- how the bone "hand_r" of the figure is turned while the arm hangs, 82 cm above the ground (measured in the game)
+local Pictures = {}       -- the first one is the thing, the next one the tire on a wheel
+local shown = ""          -- what they show, and on which bones
+local lit                 -- a burning flare is no picture: the flare itself is in the hand, with its light, smoke and sound
+local function PutAway()
+  if not Alive(lit) then lit = nil; return end
+  lit:K2_DetachFromActor(1, 1, 1)
+  lit:SetActorHiddenInGame(true); lit.audioDiringProcess:SetPaused(true) -- on the host it goes back to his hero, see WithTick
+  lit = nil
+end
+local function Grip(mesh, scale) -- its place and turn against the hand: upright beside the leg, the thin side to it
+  local b = mesh:GetBounds()
+  local x, y, z = b.BoxExtent.X * scale.X, b.BoxExtent.Y * scale.Y, b.BoxExtent.Z * scale.Z
+  local q = x > y and { 0, 0, math.sqrt(0.5), math.sqrt(0.5) } or { 0, 0, 0, 1 }
+  local o = Pos.rot(q, { b.Origin.X * scale.X, b.Origin.Y * scale.Y, b.Origin.Z * scale.Z })
+  local out, down = math.max(0, math.min(x, y) - 4), math.min(9 + math.max(0, z - 5), 78 - z) -- big things are held by the top, very long ones higher
+  local back = Pos.inv(HAND)
+  local at = Pos.rot(back, { -out - o[1], -o[2], -down - o[3] })
+  return V(at[1], at[2], at[3]), Pos.Rotator(Pos.mul(back, q))
+end
+local function Picture(k, body, fig, mesh)
+  local p = Pictures[k]
+  if not (p and p:IsValid()) then
+    p = fig:AddComponentByClass(StaticFindObject("/Script/Engine.StaticMeshComponent"), false, { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Translation = V(0, 0, 0), Scale3D = V(1, 1, 1) }, false)
+    p:SetCollisionEnabled(0)
+    Pictures[k] = p
+  end
+  p:SetStaticMesh(mesh.StaticMesh)
+  for m = 0, mesh:GetNumMaterials() - 1 do p:SetMaterial(m, mesh:GetMaterial(m)) end
+  p:K2_AttachToComponent(body, FName("hand_r"), 2, 2, 2, false)
+  p:SetVisibility(true, false)
+  return p
+end
+local function ShowHis()
+  local i, hero = Items[his], Seats.OtherHero()
+  local body = Alive(i) and hero and require("players").Body(hero)
+  local burns = body and Told[his][2]:find("Burns=1", 1, true)
+  local want = body and his .. body:GetFullName() .. (burns and " burns" or "") or ""
+  if want == shown and (want == "" or lit and Alive(lit) and not lit.bHidden or not lit and Pictures[1]:IsValid()) then return end
+  shown = want
+  PutAway()
+  for _, p in pairs(Pictures) do if p:IsValid() then p:SetVisibility(false, false) end end
+  if not body then return end
+  local all, scale = { i.StaticMesh }, i:GetActorScale3D()
+  for _, part in pairs(Seats.Parts(i)) do all[#all + 1] = part.StaticMesh end
+  local at, turn = Grip(i.StaticMesh.StaticMesh, scale)
+  if burns then
+    lit = i
+    i:K2_AttachToComponent(body, FName("hand_r"), 2, 2, 1, false)
+    i:K2_SetActorRelativeLocation(at, false, {}, true); i:K2_SetActorRelativeRotation(turn, false, {}, true)
+    i:SetActorHiddenInGame(false); i.audioDiringProcess:SetPaused(false)
+    return
+  end
+  for k, mesh in ipairs(all) do
+    local p = Picture(k, body, hero.refHeroChar, mesh)
+    p:K2_SetRelativeLocationAndRotation(at, turn, false, {}, true); p:SetRelativeScale3D(scale)
+  end
+end
+local function Lies(hero) -- what he holds would go through his legs
+  local sky = FindFirstOf("BP_StylizedWeather_C")
+  return sky:IsValid() and sky.TimePlayRate ~= 1 or hero.ImSitting and hero.NowRestPlace:GetClass():GetFName():ToString():find("Bed", 1, true)
+end
+local function HoldTick()
+  local hero = LocalHero()
+  local i = hero and not Riding() and not Lies(hero) and hero.ItemsInHand[hero.ItemInHandIndex + 1]
+  local no = Alive(i) and No(i) or ""
+  if no ~= mine then mine = no; Send("HOLD|" .. no) end
+  ShowHis()
+end
+local function OnHold(no) his = no; ShowHis() end
+
 -- ---------- the same list on both PCs ----------
 local List = {} -- client: class -> { { number, place, away, condition } }
 local function SendList()
   for _, it in ipairs(With) do it.back = true end -- he has nothing in his hands any more
-  Forget(); ready = true
+  Forget(); ready = true; InBed = {} -- other numbers from here on
   world = LocalPC():GetFullName()
   local by = {}
   for _, i in ipairs(FindAllOf(CLASS) or {}) do
@@ -486,6 +638,7 @@ local function OnListed(rest)
         elseif want.selling then
           if i.InHand then OutOfHand(i) end
           if not i.IsSelling then Move(i, want.place); OnShelf(i) end
+          SetHue(i, want.condition)
           Selling[want.no] = ShelfPrice(i)
         else
           OffShelf(i)
@@ -535,6 +688,7 @@ local function OnPut(rest)
   if no then Heard(no) end
   if not Alive(i) or Held[no] or not Away[no] then return end
   Away[no] = nil
+  if lit and Same(lit, i) then PutAway(); i.audioDiringProcess:SetPaused(false) end
   LetGo(i); Move(i, place); Solid(i, true); SetCondition(i, condition)
   local v = Numbers(speed)
   i.StaticMesh:SetPhysicsLinearVelocity(V(v[1], v[2], v[3]), false, FName("None"))
@@ -553,10 +707,10 @@ local function OnMove(rest)
     end
   end
 end
-local function OnState(rest) -- host: the friend has poured from it or into it
+local function OnState(rest) -- the other one has poured from it or into it, or lit it
   local no, condition = rest:match("^([^|]+)|(.*)$")
   local i = no and Items[no]
-  if NetRole() ~= "server" or not Alive(i) or Held[no] then return end
+  if not Alive(i) or Held[no] or NetRole() == "client" and not Away[no] then return end
   SetCondition(i, condition)
   Told[no][2] = condition
 end
@@ -569,7 +723,8 @@ end
 local function OnGone(no)
   local i = Items[no]
   if not i then return end
-  if NetRole() == "server" and not Away[no] then Again(no); return end -- only what he had in his hands may go
+  local money = Alive(i) and Class(i):find("ITEM_Money", 1, true) -- v0.11.0: picked up, it goes without passing through the hands. Given back, he would pick it up again and again
+  if NetRole() == "server" and not Away[no] and not money then Again(no); return end -- only what he had in his hands may go
   if NetRole() == "server" then P("items: the friend has used up " .. no .. " " .. (Alive(i) and i:GetFName():ToString() or "")) end
   if Alive(i) then
     if Held[no] then OutOfHand(i) end
@@ -598,7 +753,7 @@ local function OnFits(rest) -- host: the friend has put it on a car
     Seats.TellParts()
   else
     LetGo(i); Solid(i, true)
-    Seats.WithHostHands(function() i:AttachItem(car, nil, FName(place)); i:Loaded() end)
+    Seats.WithHostHands(function() i:AttachItem(car, nil, FName(place)); i:Loaded(); Seats.Mounted(i) end)
   end
   i.ObjectId = ""; Drop(no)
 end
@@ -608,7 +763,7 @@ local function OnOff(rest) -- host: the friend has taken it off a car or a wheel
   if NetRole() ~= "server" or not ready then return end
   local i = car and AllParts(car)[place]
   if not i or Class(i) ~= class then Send("GONE|" .. no); Seats.TellParts(); return end -- the host was faster
-  Seats.WithHostHands(function() i:DetachItemFrom(); OutOfHand(i, Seats.OtherHero()) end)
+  Seats.WithHostHands(function() Seats.TakeOff(i); OutOfHand(i, Seats.OtherHero()) end)
   Register(i, no); GiveAway(no)
 end
 
@@ -629,16 +784,16 @@ local function Tick()
   if role == "server" then WithTick() end
   if turn % 4 == 0 then BedTick() end
   if role == "server" and #RemotePCs() == 0 then return end
-  HandsTick(); StockTick(); RoundTick()
+  HandsTick(); StockTick(); RoundTick(); HoldTick()
   if turn % 4 == 2 and role == "client" then RememberParts() end -- not in one turn with BedTick
 end
 
-function M.Forget() Forget(); List, With, Stock = {}, {}, {} end
+function M.Forget() Forget(); List, With, Stock = {}, {}, {}; Pictures, shown, lit = {}, "", nil end
 function M.Init(api)
   P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, Placed, Seats, cfg = api.P, api.Safe, api.Send, api.NetRole, api.LocalPC, api.RemotePCs, api.LocalHero, api.Placed, api.Seats, api.cfg
   api.On("ITEMS", function() if NetRole() == "server" and cfg.SyncItems ~= false then SendList() end end)
-  api.On("LIST", OnList); api.On("LISTED", OnListed); api.On("TAKE", OnTake); api.On("NO", OnNo); api.On("PUT", OnPut)
-  api.On("MOVE", OnMove); api.On("GONE", OnGone); api.On("NEW", OnNew); api.On("FITS", OnFits); api.On("OFF", OnOff); api.On("STOCK", OnStock); api.On("STATE", OnState)
+  api.On("LIST", OnList); api.On("BED", OnBed); api.On("LISTED", OnListed); api.On("TAKE", OnTake); api.On("NO", OnNo); api.On("PUT", OnPut)
+  api.On("MOVE", OnMove); api.On("GONE", OnGone); api.On("NEW", OnNew); api.On("FITS", OnFits); api.On("OFF", OnOff); api.On("STOCK", OnStock); api.On("STATE", OnState); api.On("HOLD", OnHold)
   api.GameLoop(250, function() Safe("items.tick", Tick) end)
 end
 

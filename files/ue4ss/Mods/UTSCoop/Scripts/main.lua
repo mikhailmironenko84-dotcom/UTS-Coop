@@ -1,7 +1,7 @@
--- UTSCoop v0.10.1: co-op core for UNDER the SAND (UE4SS Lua).
+-- UTSCoop v0.11.0: co-op core for UNDER the SAND (UE4SS Lua).
 -- Ctrl+F5 = host (saves, then listen server). Ctrl+F9 = join host from config.lua. F6 = UTSCoopProbe.
 -- Bus: server->client PlayerController:ClientMessage, client->server PlayerController:ServerChangeName.
-local VERSION = "0.10.1"
+local VERSION = "0.12.0"
 local PREFIX = "UTS|"
 local CHUNK = 4000           -- base64 chars per message
 local SEND_PER_TICK = 4      -- messages per 100 ms
@@ -667,6 +667,7 @@ On("READY", function(again, fromPC)
     PlacedFor[key] = true
     Walk(hero)
     if Seats then Seats.Tell() end
+    if cfg.TwoCars ~= false then require("convoy").Placed() end
     P("friend placed next to you"); Show(L("Друг подключился."))
   end
   SendToClients("PLACED")
@@ -692,7 +693,8 @@ end
 local GET_HERO = "/Game/_WORK/FUNC_Casts.FUNC_Casts_C:GetHero"
 local GET_STATE = "/Game/_WORK/FUNC_Casts.FUNC_Casts_C:GetHeroState"
 local CHANGE_HEALTH = "/Game/_HERO/PS_HeroState.PS_HeroState_C:ChangeHealth"
-local ownHero, ownState = nil, nil -- set only while this PC is a client
+local ZONE_LEFT = "/Game/_OBJECTS/Radioactivity/BP_RadioactivityZone.BP_RadioactivityZone_C:BndEvt__BP_Radioactivity_OuterRadius_K2Node_ComponentBoundEvent_1_ComponentEndOverlapSignature__DelegateSignature"
+local ownHero, ownState = nil, nil -- ownState: only while this PC is a client
 local friendState = {}  -- host: address of the friend's hero -> his PlayerState
 local damageRate = 1
 local settingsFor = nil -- the hero that already has this player's settings
@@ -723,18 +725,34 @@ local function OnChangeHealth(self, value)
 end
 
 -- GetHeroState always answers with the state of player 0: the host would be hurt when the friend falls.
+-- v0.11.2: broken glass in a window asks for it whoever is in it, both would be hurt. Without an answer the game does nothing.
+-- shortcut: both in one window at once, each is hurt twice; the hook runs after the function and cannot tell whose touch it was.
+local function GiveState(_, ctx, out)
+  local caller = (ownHero or next(friendState)) and ctx:get()
+  if not (caller and caller:IsValid()) then return end
+  local state = friendState[caller:GetAddress()]
+  if state and state:IsValid() then out:set(state)
+  elseif caller:GetClass():GetFName():ToString() == "BP_Glass_C" and ownHero and ownHero:IsValid() and not caller:IsOverlappingActor(ownHero) then out:set(nil) end
+end
+
+-- v0.11.2: a radiation zone stops when anyone leaves it: the one who stays in it had no harm and no sound any more
+local function StaysInZone(zone, _, who)
+  zone = zone:get()
+  if ownHero and ownHero:IsValid() and who:get():GetAddress() ~= ownHero:GetAddress() and zone.OuterRadius:IsOverlappingActor(ownHero) then
+    StaticFindObject("/Script/Engine.Default__KismetSystemLibrary"):K2_UnPauseTimer(zone, "HeroInZone")
+  end
+end
+
 local function FriendStateTick()
   friendState = {}
-  if NetRole() ~= "server" then return end
+  local role = NetRole()
+  if role == "standalone" then return end
+  HookOnce(GET_STATE, GiveState); HookOnce(ZONE_LEFT, StaysInZone)
+  if role ~= "server" then return end
   for _, pc in ipairs(AllRemotePCs()) do -- from the first moment, he falls while his PC is still loading
     local hero, state = pc.Pawn, pc.PlayerState
     if hero and hero:IsValid() and state and state:IsValid() then friendState[hero:GetAddress()] = state end
   end
-  HookOnce(GET_STATE, function(_, ctx, out)
-    local caller = next(friendState) and ctx:get()
-    local state = caller and caller:IsValid() and friendState[caller:GetAddress()]
-    if state and state:IsValid() then out:set(state) end
-  end)
 end
 
 local function OwnHeroTick()
@@ -788,6 +806,7 @@ local function WorldSettingsTick()
   end
 end
 
+local takenCars = {} -- v0.12.0, friend: cars of the host that already have the parts of a local one. Of two cars of a model each gets its own
 local waitingCars = {} -- friend: address of a local car -> since when it waits for the host's one
 -- v0.5.6: actors of the old world must not be touched after it is gone
 if RegisterLoadMapPreHook then
@@ -798,9 +817,9 @@ if RegisterLoadMapPreHook then
     Outgoing, WorldSentTo, PlacedFor, settingsChecked = nil, {}, {}, nil
     friendKey, friendHero, refused, tries = nil, nil, {}, {}
     Outbox = {} -- they were about the old world
-    settingsFor, waitingCars = nil, {}
+    settingsFor, waitingCars, takenCars = nil, {}, {}
     require("mirror").Forget()
-    if Seats then Seats.Forget(); require("players").Forget(); require("items").Forget(); require("purse").Forget() end
+    if Seats then Seats.Forget(); require("players").Forget(); require("items").Forget(); require("purse").Forget(); require("convoy").Forget(); require("contact").Forget() end
   end)
 end
 
@@ -999,7 +1018,7 @@ end)
 -- ---------- mirrored interactions (v0.4) ----------
 local mirror = require("mirror")
 mirror.Init({
-  P = P, Safe = Safe, On = On, After = After, NetRole = NetRole, LocalPC = LocalPC,
+  P = P, Safe = Safe, On = On, After = After, NetRole = NetRole, LocalPC = LocalPC, LocalHero = LocalHero,
   Placed = function() local pc = LocalPC(); return pc ~= nil and placedPC == PCKey(pc) end,
   Send = function(msg)
     local role = NetRole()
@@ -1008,11 +1027,20 @@ mirror.Init({
 })
 
 -- ---------- seats & driving (v0.5) ----------
+-- v0.6.0: the game shows the host's trailer to the friend but not its movement
+local function FixTrailers()
+  for _, trailer in ipairs(FindAllOf("Vehicle_Demo_TrailerBase_C") or {}) do
+    if trailer:IsValid() then
+      local tell = not (Seats and Seats.FriendTows(trailer))
+      if trailer.bReplicateMovement ~= tell then trailer:SetReplicateMovement(tell) end
+    end
+  end
+end
 if cfg.Seats ~= false then
   Seats = require("seats")
   local api = {
     P = P, Safe = Safe, On = On, cfg = cfg, LocalHero = LocalHero, GameLoop = GameLoop, After = After,
-    NetRole = NetRole, LocalPC = LocalPC, RemotePCs = RemotePCs, FriendHero = FriendHero,
+    NetRole = NetRole, LocalPC = LocalPC, RemotePCs = RemotePCs, FriendHero = FriendHero, FixTrailers = FixTrailers, HookOnce = HookOnce,
     Placed = function() local pc = LocalPC(); return pc ~= nil and placedPC == PCKey(pc) end,
     Send = function(msg)
       local role = NetRole()
@@ -1028,6 +1056,8 @@ if cfg.Seats ~= false then
   api.Dir = function() return (os.getenv("LOCALAPPDATA") or "") .. "\\UnderTheSandREDUX\\Saved\\" end
   api.Slot = function() local gi = GameInstance(); return gi and gi.CurrentSaveSlot:ToString() or "" end
   require("purse").Init(api) -- v0.9.0: the friend's own money and needs
+  if cfg.TwoCars ~= false then require("convoy").Init(api) end -- v0.12.0: two cars through the tunnel
+  if cfg.CarContact ~= false then require("contact").Init(api) end -- v0.12.0: two cars run into each other
 end
 
 -- ---------- the game loads another map (v0.5.5) ----------
@@ -1117,12 +1147,6 @@ local function FixCars()
   end
 end
 
--- v0.6.0: the game shows the host's trailer to the friend but not its movement
-local function FixTrailers()
-  for _, trailer in ipairs(FindAllOf("Vehicle_Demo_TrailerBase_C") or {}) do
-    if trailer:IsValid() and not trailer.bReplicateMovement then trailer:SetReplicateMovement(true) end
-  end
-end
 local function CarsAndTrailers()
   local all = FindAllOf("Vehicle_DemoBase_C") or {}
   for _, trailer in ipairs(FindAllOf("Vehicle_Demo_TrailerBase_C") or {}) do all[#all + 1] = trailer end
@@ -1136,7 +1160,7 @@ local function HostCarFor(car)
   local best, bestD = nil, nil
   local a = car:K2_GetActorLocation()
   for _, c in ipairs(FindAllOf(car:GetClass():GetFName():ToString()) or {}) do
-    if c:IsValid() and not c:HasAuthority() and not c.bActorIsBeingDestroyed then
+    if c:IsValid() and not c:HasAuthority() and not c.bActorIsBeingDestroyed and not takenCars[c:GetFullName()] then
       local b = c:K2_GetActorLocation()
       local d = (a.X - b.X) ^ 2 + (a.Y - b.Y) ^ 2
       if not bestD or d < bestD then best, bestD = c, d end
@@ -1149,7 +1173,7 @@ local function MoveParts(from, to)
     local at = item:IsValid() and item:GetAttachParentActor()
     if at and at:IsValid() and at:GetAddress() == from:GetAddress() then
       local socket = item.NowAttachedToSocket -- not GetAttachParentSocketName: wheels hang on the car without a socket
-      if socket:ToString() ~= "None" then item:AttachItem(to, to.VehicleMesh, socket) end
+      if socket:ToString() ~= "None" then item:AttachItem(to, to.VehicleMesh, socket); if Seats then Seats.Mounted(item) end end
     end
   end
 end
@@ -1169,6 +1193,7 @@ local function RemoveLocalCars()
     if mine then waitingCars[car:GetAddress()] = since end
     if hostCar then
       local function move() MoveParts(car, hostCar) end
+      if cfg.TwoCars ~= false then takenCars[hostCar:GetFullName()] = true end
       Safe("MoveParts", function() if Seats then Seats.WithHostHands(move) else move() end end)
     end
     if mine and (hostCar or os.time() - since >= 10) then
@@ -1187,7 +1212,7 @@ local function SmoothRemotePlayers()
       -- v0.5.4: when the host sits in a car, his solid body pushes the car up on the friend's PC (1 = no physics)
       if NetRole() == "client" and ownHero and h:GetAddress() ~= ownHero:GetAddress() then h.CapsuleComponent:SetCollisionEnabled(1) end
       local cm = h.CharacterMovement
-      if cm and cm:IsValid() and not cm:IsActive() then cm:Activate(false) end -- v0.7.0: while loading, the game stops the first hero it finds, and that is the host's
+      if cm and cm:IsValid() and not cm:IsComponentTickEnabled() then cm:Activate(true) end -- v0.7.0: while loading, the game stops the first hero it finds, and that is the host's. v0.11.4: a hero that is not finished yet loses only the tick, not the active mark
       if cm and cm:IsValid() and cm.NetworkSmoothingMode ~= 2 then
         cm.NetworkSmoothingMode = 2
         P("smoothing remote player: " .. h:GetFName():ToString())

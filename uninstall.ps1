@@ -31,7 +31,9 @@ foreach ($n in 'Engine.ini', 'Game.ini') {
     $enc = Get-IniEncoding $f
     $t = Get-Content $f -Raw
     $t = [regex]::Replace($t, '(?s)\r?\n?; UTSCOOP-BEGIN.*?; UTSCOOP-END\r?\n?', "`r`n")
+    $ro = (Get-Item $f).IsReadOnly; if ($ro) { Set-ItemProperty $f IsReadOnly $false }
     Set-Content -Path $f -Value $t -Encoding $enc -NoNewline
+    if ($ro) { Set-ItemProperty $f IsReadOnly $true }
   }
 }
 Say "The mod is removed, the game is back to normal. The saves were not touched." Green

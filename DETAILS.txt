@@ -1,11 +1,11 @@
-﻿UTS-Coop 0.10.1: UNDER the SAND for two players. Details
+﻿UTS-Coop 0.12.0: UNDER the SAND for two players. Details
 ========================================================
 
 HOST is the player whose world is played. FRIEND is the player who joins.
 Any player can be the HOST.
 
 THE MAIN THINGS
-- Both players have the same mod version: 0.10.1. Never mix it with an old one (0.5.3): that damages the FRIEND's save.
+- Both players have the same mod version: 0.12.0. Never mix it with an old one (0.5.3): that damages the FRIEND's save.
 - "File 3" in the game menu is used by the mod. The HOST's world is downloaded there on the FRIEND's computer.
   Do not keep an own world in "File 3".
 - The mod does not touch the FRIEND's own worlds in "File 1" and "File 2".
@@ -65,37 +65,51 @@ Better talk over Discord or Telegram.
 Texts of the mod in Russian: in the file ue4ss\Mods\UTSCoop\Scripts\config.lua set Language = "ru".
 
 SHARED BY BOTH
-- Cars: place, driving, engine, fuel, wear, colour, lights, trailer. Either player can drive.
-- Doors, drawers, light, TV, record player, containers, cardboard boxes: in the house and in places along the road.
-  What the HOST has opened before the FRIEND joins is open for the FRIEND too. The car radio is shared as well.
+- Cars: place, driving, engine, fuel, wear, colour, lights, trailer, horn. Either player can drive.
+- Two cars at once, also two of the same model. The FRIEND can tow a trailer too; on foot only the HOST can hitch and unhitch it.
+- Car doors, hood and trunk: what one opens is open for both.
+- Colour of single parts and things: doors, hood, wheels, hubcaps, mirrors, tinted glass. Either player can paint.
+- Cassette in the car: either player can put it in, take it out, choose the song, pause it and turn the volume, both hear it.
+- Delivery home through the box at the road: the one who pressed it pays. Both can dig for a treasure in the sand.
+- A flare burns for both: in the hand, on the ground and after a throw.
+- Doors, drawers, light, TV, record player (one song for both), cat, containers, cardboard boxes: in the house and in places
+  along the road.
+  What the HOST has opened before the FRIEND joins is open for the FRIEND too.
 - Time of day: the HOST's clock counts. If the FRIEND sleeps, the clock goes back to the HOST's time.
   If the HOST sleeps, the time moves for both.
-- The players see each other: standing, moving and in the car. The look comes from the FRIEND's own save
-  ("File 1" or "File 2").
+- The players see each other: walking, crouching, sitting, lying, sleeping and in the car, where the other one looks and what
+  is in the hand. The look comes from the FRIEND's own save ("File 1" or "File 2").
 - Weather: the HOST's game chooses it for both.
 - Things: whatever one takes, puts down, throws or uses up, the other one sees. If both grab the same thing, the HOST gets it.
-- Shop and vending machine: a sold thing disappears for both, the buyer pays.
+- Shop and vending machine: a sold thing disappears for both, the buyer pays. The trader looks the same for both.
+- Broken glass in a window hurts only the one who climbs in. Radiation works for each player separately.
 - Car parts: either player can take them off and put them on.
 - "Restore the car" in the pause menu turns the car over for both, the one who pressed it pays.
 
 SEPARATE FOR EACH (not a bug)
 - Money, health, hunger, thirst, sleep and look. The FRIEND's money and needs are saved together with the HOST's world.
   The first time in a world the FRIEND has 2500, as in a new game.
-- Things in the hands: the other player does not see what exactly is held. If the FRIEND leaves with things in the hands,
-  they are laid down next to the HOST (if the HOST is driving, as soon as the HOST gets out).
-- Car doors, hood and trunk: each player sees open only what that player has opened.
+- Things in the hands. If the FRIEND leaves with things in the hands, they are laid down next to the HOST
+  (if the HOST is driving, as soon as the HOST gets out).
 
 RULES THAT PREVENT TROUBLE
-- The HOST drives the car through the tunnel to a new biome. The FRIEND rides along or stays near.
+- The HOST drives into the tunnel to a new biome. At that moment the FRIEND rides along or sits at the wheel of the second car.
   After the tunnel the FRIEND loses the connection for a moment and the world loads again, about a minute.
   The FRIEND comes back without doing anything.
-- Do not take a second car along: it stays at home.
+- With two cars: when the HOST drives in, the FRIEND must SIT AT THE WHEEL of the other one. Then it comes along with its trailer and
+  things, wherever it is, and stands in front of the HOST's car. The FRIEND is back at the wheel after loading and starts the engine.
+  If the FRIEND has got out, that car goes home to the garage, as in the game itself. After the tunnel the HOST waits for the FRIEND
+  before driving on: the FRIEND's car stands in front.
+- Two cars of the same model: after a tunnel the players may find themselves in each other's car. Nothing is lost, just swap.
 - The HOST does not press Ctrl+F5 while the world is still loading.
 - The game itself saves the world only when loading, in a tunnel, on the way home and when leaving through the menu.
   In a long session the HOST should press Ctrl+F5 once an hour. The world is saved and loaded again,
   the FRIEND comes back after about a minute.
 - Cannot leave the driver's seat: a wall or a rock is right at the door. Drive a metre away.
 - When the FRIEND drives, the HOST's car takes less damage from a crash than the FRIEND sees.
+- When the two cars hit each other, each computer works out the hit by itself: the cars push each other, but do not fly up.
+  While they are pressed together, their places on the two screens may differ by 1 to 5 metres. When they part, it fits again.
+  A long push into the side with full throttle can turn a car over: use "Restore the car" in the pause menu.
 
 TEXTS ON THE SCREEN
 "The server is open, but no VPN is on": the HOST turns on the VPN and presses Ctrl+F5 again.
@@ -116,17 +130,24 @@ a minute the FRIEND joins anew by itself.
 "Could not join the host. Ctrl+F9: try again": read the reason below this line, fix it, press Ctrl+F9.
 "Connection to the host lost. Going back": do not press anything, wait up to 15 minutes.
 
-KNOWN ISSUES IN 0.10.1
-- A player who crouches or sits on a chair just looks lower, the legs go into the ground.
-- A passenger holds the hands as if on a steering wheel.
+KNOWN ISSUES IN 0.12.0
 - On a bad connection, when the FRIEND drives and the HOST stands in the truck bed, the FRIEND may see the HOST tremble.
 - The in-game voice has not been tested.
 
 WHAT HAS BEEN TESTED
 Version 0.9.3: one session of about 45 minutes between two countries with two Steam accounts, no disconnects outside
 the loading of a tunnel. Since then the doors, the connection and the figures of the players were reworked and tested in two
-copies of the game on one computer with a simulated bad connection. ZeroTier, Tailscale and playing without a VPN have not
-been tested between two homes.
+copies of the game on one computer with a simulated bad connection. The news of 0.12 (view of the passenger, trailer behind the
+FRIEND, second car through the tunnel, crashes of two cars) have been tested only that way too.
+ZeroTier, Tailscale and playing without a VPN have not been tested between two homes.
+
+TURN OFF PARTS OF 0.12
+If something new gets in the way: in the file ue4ss\Mods\UTSCoop\Scripts\config.lua write false instead of true, the SAME on BOTH
+computers, and start the game again.
+  PassengerView = false   view of the passenger as in 0.11
+  FriendTrailer = false   trailer behind the FRIEND as in 0.11 (the car hardly moves)
+  TwoCars = false         tunnel and cars of the same model as in 0.11 (the second car goes home)
+  CarContact = false      crashes of two cars as in 0.11 (the cars may fly up)
 
 HOW TO REMOVE THE MOD
 1. Close the game and run 2_UNINSTALL.bat. The mod has not changed any files of the game itself.

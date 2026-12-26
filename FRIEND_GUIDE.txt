@@ -1,16 +1,16 @@
-﻿UTS-Coop 0.10.1: UNDER the SAND for two players. Guide for the FRIEND
+﻿UTS-Coop 0.12.0: UNDER the SAND for two players. Guide for the FRIEND
 =====================================================================
 
 HOST is the player whose world is played. FRIEND is the player who joins.
 Any player can be the HOST.
-Both need the same mod version: 0.10.1. The installer replaces an older one.
+Both need the same mod version: 0.12.0. The installer replaces an older one.
 
 1. INSTALL (once, 2 minutes)
    1) Close the game.
    2) Extract the WHOLE archive to a normal folder, for example on the desktop.
    3) Run 1_INSTALL.bat. It finds the game, saves a copy of the saves to
       Documents\UTS-Coop-backup and installs the mod.
-   4) Wait for the lines "version 0.10.1" and "DONE".
+   4) Wait for the lines "version 0.12.0" and "DONE".
    Blue Windows screen: "More info", then "Run anyway".
    If an antivirus complains about dwmapi.dll: this is the loader of the UE4SS mod system.
    Restore the file from quarantine and run the installer again.
@@ -45,7 +45,8 @@ Both need the same mod version: 0.10.1. The installer replaces an older one.
      Do not keep an own world in it. The mod does not touch "File 1" and "File 2".
    - The world, things, shop, weather and car are shared. Money, health and hunger are separate,
      the first time the FRIEND has 2500.
-   - The HOST drives through the tunnel to a new biome. The world loads again, about a minute,
+   - The HOST drives into the tunnel to a new biome. Ride along or SIT AT THE WHEEL of the second car: then it comes along too.
+     If you have got out, it goes home to the garage. The world loads again, about a minute,
      and the FRIEND comes back without doing anything.
    - Connection lost: do not press anything, the mod reconnects by itself for up to 15 minutes, even if
      the HOST's game was closed and started again. If it does not work: Ctrl+F9 in the main menu.

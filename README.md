@@ -1,10 +1,10 @@
 # UTS-Coop
 
-A co-op mod that lets **two players** travel through **UNDER the SAND** together, in one world and in one car.
+A co-op mod that lets **two players** travel through **UNDER the SAND** together, in one world, in one car or in two.
 
 The game itself is made for one player. With the mod one player opens their world and the other one joins it over the internet. From then on both see each other, drive the same car, open the same doors, pick up the same things and shop in the same store.
 
-**[Download UTS-Coop_v0.10.1_EN.zip](download/UTS-Coop_v0.10.1_EN.zip?raw=true)**: the same archive for both players. Version 0.10.1, a test version.
+**[Download UTS-Coop_v0.12.0_EN.zip](download/UTS-Coop_v0.12.0_EN.zip?raw=true)**: the same archive for both players. Version 0.12.0, a test version.
 
 Unofficial, not connected with the developer of the game. Both players need their own copy of the game on Steam.
 
@@ -30,14 +30,16 @@ Technically the mod is a set of Lua scripts that run on [UE4SS](https://github.c
 | Shared by both | Separate for each |
 |---|---|
 | World, places along the road | Money |
-| Car: driving, engine, fuel, wear, lights, trailer | Health, hunger, thirst, sleep |
-| Car parts: either player can take them off and put them on | Look of the character |
-| Things: taken, dropped, thrown, used up | Things in the hands |
-| Shop and vending machines: the buyer pays | Car doors, hood and trunk |
+| Car: driving, engine, fuel, wear, colour, lights, horn, trailer | Health, hunger, thirst, sleep |
+| Car doors, hood and trunk | Look of the character |
+| Cassette in the car and record player at home: both hear the same | Things in the hands, but the other one sees them |
+| Car parts: either player can take them off and put them on | |
+| Things: taken, dropped, thrown, used up | |
+| Shop, vending machines and delivery home: the buyer pays | |
 | Doors, drawers, light, TV, containers | |
 | Weather and time of day | |
 
-Either player can drive, the other one rides along as a passenger. In a new world the FRIEND starts with 2500, as in a new game. The FRIEND's money and needs are stored together with the HOST's world.
+Either player can drive, the other one rides along as a passenger or drives a second car. In a new world the FRIEND starts with 2500, as in a new game. The FRIEND's money and needs are stored together with the HOST's world.
 
 ## Quick start
 
@@ -62,8 +64,9 @@ Step by step: [guide for the HOST](HOST_GUIDE.txt), [guide for the FRIEND](FRIEN
 
 - Both players need the same version of the mod. With different versions the mod shows a message.
 - On the FRIEND's computer "File 3" in the menu is used for the HOST's world. Do not keep an own world there. "File 1" and "File 2" are not touched.
-- The HOST drives through the tunnel to a new biome. The world loads again and the FRIEND comes back without doing anything.
-- Take only one car along, a second one stays at home.
+- The HOST drives into the tunnel to a new biome. The world loads again and the FRIEND comes back without doing anything.
+- Two cars can go: when the HOST drives in, the FRIEND must sit at the wheel of the second one. Otherwise it goes home to the garage.
+- Something new gets in the way? Parts of 0.12 can be turned off in `config.lua`, the same on both computers, see [details](DETAILS.txt).
 - The game itself saves the world rarely. In a long session the HOST presses Ctrl+F5 once an hour.
 - After a lost connection, a crash or a restart of the HOST's game the mod tries to bring the FRIEND back for up to 15 minutes.
 - `HOST_2_without_VPN.cmd` opens a port to the internet, for the FRIEND's address only or for everybody. Run it only when no VPN works, and `HOST_3_undo.cmd` after playing.
@@ -71,17 +74,28 @@ Step by step: [guide for the HOST](HOST_GUIDE.txt), [guide for the FRIEND](FRIEN
 
 ## Known issues
 
-- A crouching or sitting player just looks lower, the legs go into the ground.
+- A long push into the side of the other car with full throttle can turn it over. "Restore the car" in the pause menu helps.
+- Two cars of the same model may swap their drivers in a tunnel. Nothing is lost.
 - The in-game voice has not been tested. Use Discord or Telegram.
-- Version 0.10.1 has been tested in two copies of the game on one computer with a simulated bad connection. Between two homes only 0.9.3 has been played so far: one session of about 45 minutes over Radmin VPN.
+- Version 0.12.0 has been tested in two copies of the game on one computer with a simulated bad connection. Between two homes only 0.9.3 has been played so far: one session of about 45 minutes over Radmin VPN.
 
 Something went wrong: leave the game and, without starting it again, run `3_COLLECT_LOG.bat`. The log contains the VPN addresses of the players.
 
-## New in 0.10.1
+## New in 0.12.0
 
-- The figures of the players no longer fall apart after some minutes on foot.
-- Doors, light, TV, drawers and containers along the road are shared.
-- The connection was reworked: waiting on a bad line, coming back after a crash, a check of the versions, a network check.
+- Two cars at once, also of the same model. The second one goes through the tunnel when the FRIEND sits at its wheel.
+- The FRIEND can tow a trailer at full speed.
+- Two cars that run into each other are no longer thrown into the air.
+- The passenger sees as much as the driver, and the look turns with the car.
+- Things that are put into the truck bed while somebody sits at the wheel stay in it.
+- Both players hear the cassette in the car and the record player at home.
+- The players see each other crouch, sit, lie and sleep, where the other one looks and what is in the hand.
+- Car doors, hood and trunk, the horn, the colour of single parts, delivery home, treasures and flares are shared.
+- The trader in a shop looks the same for both.
+- Broken glass hurts only the one who climbs in, and radiation works for each player separately.
+- The HOST's figure no longer hangs in the air after a jump or after getting out of the car.
+- A wheel of the car no longer stays under the ground on the FRIEND's computer.
+- The uninstaller works to the end when Engine.ini is read-only.
 
 ## Remove
 
