@@ -1,11 +1,11 @@
-﻿UTS-Coop 0.12.1: UNDER the SAND for two players. Details
+﻿UTS-Coop 0.16.0: UNDER the SAND for two players. Details
 ========================================================
 
 HOST is the player whose world is played. FRIEND is the player who joins.
 Any player can be the HOST.
 
 THE MAIN THINGS
-- Both players have the same mod version: 0.12.1. Never mix it with an old one (0.5.3): that damages the FRIEND's save.
+- Both players have the same mod version: 0.16.0. Never mix it with an old one (0.5.3): that damages the FRIEND's save.
 - "File 3" in the game menu is used by the mod. The HOST's world is downloaded there on the FRIEND's computer.
   Do not keep an own world in "File 3".
 - The mod does not touch the FRIEND's own worlds in "File 1" and "File 2".
@@ -22,20 +22,25 @@ Run CHECK_NETWORK.cmd. It changes nothing, takes up to a minute and says in one 
 HOW THE HOST OPENS THE GAME
 1. Run HOST_1_firewall_for_VPN.cmd once (to play over a VPN).
    If it finds rules that block the game, agree to turn them off: HOST_3 turns them on again.
-2. Turn on the VPN, start the game, load the world, wait half a minute.
-3. Press Ctrl+F5. The game saves and loads the world again, this is normal.
-4. The screen shows what the FRIEND has to type, for example: coop 26.1.2.3
-5. Wait for "The friend has joined."
+2. Turn on the VPN, start the game. In the main menu press "Play together (host)" and choose a world or start a new one, as after "Play".
+3. When the world has loaded, the screen says "The address 26.1.2.3 is copied, send it to your friend." It is already copied:
+   open the chat with the FRIEND and press Ctrl+V.
+4. Wait for "The friend has joined."
+The world was opened with the usual "Play": wait half a minute and press Ctrl+F5. The game saves and loads the world again, this is
+normal, and the screen shows what the FRIEND has to type.
 
 HOW THE FRIEND JOINS
 1. Turn on the VPN, start the game, stay in the MAIN MENU.
-2. Open the console with ~ (or F10) and type what the HOST has sent: coop 26.1.2.3
-   Several addresses are possible, with spaces: coop 26.1.2.3 100.70.1.2
-   The mod tries them in turn and remembers the one that worked.
+2. Paste the HOST's address (Ctrl+V) into the line next to "Join a friend" and press the button or Enter.
+   Several addresses are possible, with spaces: 26.1.2.3 100.70.1.2
+   The mod tries them in turn and remembers the one that worked. If the HOST has not opened the game yet, it tries for up to
+   three minutes. The reason of a failure is under the line. A wrong address: correct it and press Enter, there is no need to wait.
 3. The world loads TWICE: first to download the HOST's world, then to play.
    On a slow computer this takes up to three minutes. Do not press anything.
 4. The HOST sees "The friend has joined." and the FRIEND stands next to the HOST.
-Next time Ctrl+F9 in the main menu is enough.
+Next time the address is already in the line, "Join a friend" is enough. Ctrl+F9 does the same.
+No buttons in the menu (the game was updated and the mod does not know its menu): open the console with ~ (or F10) and type
+coop 26.1.2.3
 Connection lost, or the HOST's game was closed: the mod tries to bring the FRIEND back for up to 15 minutes. If not: Ctrl+F9.
 The game window does not appear within a minute: close the game in the Task Manager and start it again.
 The FRIEND's game crashed: start it and press Ctrl+F9 at once. The car is free as soon as the FRIEND is back,
@@ -56,13 +61,32 @@ If the FRIEND uses zapret (a program that gets around internet blocking): usuall
 turn zapret off, wait until Radmin is connected, turn zapret on again. The HOST's address does not answer: add it to the
 exceptions of zapret (usually the file ipset-exclude.txt in the folder lists).
 
-KEYS
-Ctrl+F5  HOST: open the game for the FRIEND
+MENU AND KEYS
+"Play together (host)" and "Join a friend": in the main menu of the game
+Ctrl+F5  HOST: open the game for the FRIEND when the world is already loaded
 Ctrl+F9  FRIEND: join again
 G        take the passenger seat of the nearest car, or leave it
 F6       write details to the log when something is wrong
 Better talk over Discord or Telegram.
 Texts of the mod in Russian: in the file ue4ss\Mods\UTSCoop\Scripts\config.lua set Language = "ru".
+
+NIGHT, HEADLIGHTS, GRAPHICS
+- Nights are really dark: ground and sky are ten times darker than in the game. Stars, moon and lamps stay bright, the day is as before.
+- The HOST sets the light of the night, it is the same for the FRIEND. It can be changed while playing: the HOST opens the console
+  (~ or F10) and types
+    coop night 0.1 0.1
+  The first number is the ground, the second one the sky. From 0.02 (almost black) to 1 (as in the game). The mod remembers them.
+- Lamps and lit rooms stand out three times as much at night. Another number: NightLamps in config.lua of the HOST, 1 = as in the game.
+- Headlights reach three times as far, about 60 to 70 m, and are as bright as before near the car. This works for all cars.
+  Another number: HeadlightReach in config.lua.
+- At night the instruments of a car are weakly lit, and the panel a little. The light is on while somebody sits in the car, the engine
+  runs or the headlights are on. Another strength: DashLight in config.lua, from 0.1 to 10. Each player has an own one.
+- If shadows and view distance are at the highest level in the menu of the game, the mod makes shadows and fog better still, and the
+  shadows of the sun reach twice as far. At this level the game itself calculates the fog more finely than the eye can see, the mod
+  does it more coarsely: the same picture, more frames in houses and tunnels. At lower levels nothing is touched.
+  Off: MaxGraphics = false in config.lua.
+- Cars and wheels that nobody is near work 5 times a second and not in every frame. They stand as before, and when somebody comes or
+  drives off, everything is as usual.
 
 SHARED BY BOTH
 - Cars: place, driving, engine, fuel, wear, colour, lights, trailer, horn. Either player can drive.
@@ -120,33 +144,50 @@ TEXTS ON THE SCREEN
 "No answer from the host (friend) for 10 s": the line is interrupted. Do not press anything: it comes back, or after about
 a minute the FRIEND joins anew by itself.
 "The host's world arrived damaged": the FRIEND presses Ctrl+F9.
+"This is not an address": the line in the menu takes only addresses, four numbers with dots, for example 26.1.2.3.
+"This is your real address, send it only to your friend": the computer is connected to the internet directly, without a VPN. Everybody
+who gets this address can see it.
 "The host already plays with another friend": the mod is made for two.
 "The firewall has no rule UTS-Coop" or "The firewall will not let the friend in": the HOST runs HOST_1_firewall_for_VPN.cmd.
 "You have no VPN address like the host's": the FRIEND turns on the same VPN and joins the same network.
 "The host's computer does not answer": check the address and the VPN on both sides, then try again anyway.
-"The host's computer is online, but the game on it is silent": Ctrl+F5 was not pressed or the HOST's firewall blocks it.
+"The host's computer is online, but the game on it is silent": the HOST has not opened the game yet ("Play together (host)" or Ctrl+F5), or the
+HOST's firewall blocks it.
 "The host does not answer: ... UDP port 7777 is closed on the host's router": way 3 (without a VPN) is not set up.
 "zapret is running": see WAYS TO CONNECT.
 "Different mod versions": install the same version on both computers.
+"You have different versions of the game": the game has been updated on one PC only. Both close it, update it in Steam and join again.
+The mod does not forbid to play, but cars and things may behave differently.
+"The host refused: probably different versions of the game": the game itself does not let another version in. Update it in Steam on both PCs.
+"This is another version of the game" (main menu): the game has been updated after this version of the mod. The buttons work, but errors
+are possible. Copy the folder with the saves before playing and look for a new version of the mod.
 "The world is still loading": wait a few seconds and press Ctrl+F5 again.
 "Could not join the host. Ctrl+F9: try again": read the reason below this line, fix it, press Ctrl+F9.
 "Connection to the host lost. Going back": do not press anything, wait up to 15 minutes.
 
-KNOWN ISSUES IN 0.12.1
+KNOWN ISSUES IN 0.16.0
 - On a bad connection, when the FRIEND drives and the HOST stands in the truck bed, the FRIEND may see the HOST tremble.
 - The in-game voice has not been tested.
 
 WHAT HAS BEEN TESTED
 Version 0.9.3: one session of about 45 minutes between two countries with two Steam accounts, no disconnects outside
-the loading of a tunnel. The version before this one: almost two hours between England and Russia over Radmin VPN, in one car, no
-crashes of the game. What went wrong there (a player who got out of a leaning car went on lying and "falling") is corrected here.
-This version itself has been tested in two copies of the game on one computer with a simulated bad connection. A trailer behind the
-FRIEND, a second car through the tunnel and crashes of two cars have not been tried between two homes yet.
+the loading of a tunnel. Version 0.12.0: almost two hours between England and Russia over Radmin VPN, in one car, no crashes of the
+game. Everything newer has been tested only in two copies of the game on one computer with a simulated bad connection, up to three
+hours in a row. The buttons in the main menu have been pressed there with the keyboard, not with the mouse. If a click or Ctrl+V does
+not work: Ctrl+F5 for the HOST, F10 and coop with the address for the FRIEND. A trailer behind the FRIEND, a second car through the
+tunnel and crashes of two cars have not been tried between two homes yet.
 ZeroTier, Tailscale and playing without a VPN have not been tested between two homes.
 
-TURN OFF PARTS OF 0.12
-If something new gets in the way: in the file ue4ss\Mods\UTSCoop\Scripts\config.lua write false instead of true, the SAME on BOTH
-computers, and start the game again.
+TURN OFF PARTS OF THE MOD
+If something gets in the way: change its value in the file ue4ss\Mods\UTSCoop\Scripts\config.lua, the SAME on BOTH computers, and start
+the game again. The first three may differ between the players.
+  DashLight = false       dark instruments at night, as in the game
+  SleepIdle = false       cars that nobody is near work in every frame, as in the game
+  MainMenu = false        main menu as in the game, joining with keys and console
+  NightLight = 1, NightSky = 1   night as in the game (or the command of the HOST: coop night 1 1)
+  NightLamps = 1          lamps as in the game
+  HeadlightReach = 1      headlights as in the game
+  MaxGraphics = false     shadows and fog are not touched
   PassengerView = false   view of the passenger as in 0.11
   FriendTrailer = false   trailer behind the FRIEND as in 0.11 (the car hardly moves)
   TwoCars = false         tunnel and cars of the same model as in 0.11 (the second car goes home)

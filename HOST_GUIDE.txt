@@ -1,4 +1,4 @@
-﻿UTS-Coop 0.12.1: UNDER the SAND for two players. Guide for the HOST
+﻿UTS-Coop 0.16.0: UNDER the SAND for two players. Guide for the HOST
 ===================================================================
 
 HOST is the player whose world is played. FRIEND is the player who joins.
@@ -7,7 +7,7 @@ Any player can be the HOST.
 BEFORE THE FRIEND JOINS
 1. Close the game.
 2. Run 1_INSTALL.bat. It saves a copy of the saves to Documents\UTS-Coop-backup and installs the mod.
-   Wait for the lines "version 0.12.1" and "DONE".
+   Wait for the lines "version 0.16.0" and "DONE".
 3. Run HOST_1_firewall_for_VPN.cmd once, also if it was run for an older version: now it lets the connection
    check (ping) in as well. Players can get in only from a VPN and the home network. If it asks about rules that
    block the game, type YES: HOST_3 turns them on again.
@@ -17,13 +17,13 @@ BEFORE THE FRIEND JOINS
 5. Send the FRIEND the same archive. The FRIEND starts with FRIEND_GUIDE.txt.
 
 OPEN THE GAME
-1. Turn on Radmin, start the game, load the world. For the first time a new world in "File 2" is better
-   than the main one.
-2. Wait half a minute after loading. Do not press Ctrl+F5 earlier.
-3. Ctrl+F5. The game saves and loads the world once more.
-4. The lower left corner shows what the FRIEND has to type: coop 26.x.x.x. Send it to the FRIEND.
-   If it shows 192.168..., Radmin is off: turn it on and press Ctrl+F5 again.
-5. Wait for "The friend has joined."
+1. Turn on Radmin, start the game. In the main menu press "Play together (host)" and choose the world.
+   For the first time a new world in "File 2" is better than the main one.
+2. When the world has loaded, the screen says "The address 26.x.x.x is copied, send it to your friend."
+   Open the chat with the FRIEND and press Ctrl+V. Then write "ready".
+   If it says that no VPN is on: turn on Radmin and press Ctrl+F5, a new address appears.
+3. Wait for "The friend has joined."
+The world was opened with the usual "Play": wait half a minute and press Ctrl+F5. The game saves and loads the world once more.
 
 FIRST TEST, 10-15 MINUTES
 [ ] The FRIEND has joined
@@ -37,17 +37,20 @@ FIRST TEST, 10-15 MINUTES
 [ ] Hitch a trailer, the FRIEND drives: normal speed, the trailer follows
 [ ] Tunnel with two cars: the FRIEND SITS AT THE WHEEL of one, the HOST drives in with the other. After loading both are there
 [ ] Weather and time are the same
-[ ] The FRIEND drives and stops, closes the game with Alt+F4, starts it again, Ctrl+F9: back, and the car is free
+[ ] At night: it is dark, the headlights reach far, lamps in houses can be seen. Is it as dark for the FRIEND? Too dark or too light:
+    open the console (~ or F10) and type, for example, coop night 0.2 0.2 (ground and sky, from 0.02 to 1; 1 = as in the game)
+[ ] The FRIEND drives and gets out while the car is moving: the FRIEND stays there and is not pulled after the car
+[ ] The FRIEND drives and stops, closes the game with Alt+F4, starts it again, "Join a friend": back, and the car is free
 [ ] The FRIEND turns the internet off for 10 seconds: both see "No answer", then the game goes on
-[ ] The FRIEND leaves to the menu, waits a minute and joins with Ctrl+F9: the money is the same
+[ ] The FRIEND leaves to the menu, waits a minute and joins with "Join a friend": the money is the same
 [ ] The HOST presses Ctrl+F5: the FRIEND comes back without doing anything
 
 IF THE FRIEND CANNOT JOIN
 - Is the FRIEND online in Radmin? If not and zapret is used: turn zapret off, connect Radmin,
   turn zapret on again.
-- Online, but cannot join: was HOST_1 run? Was Ctrl+F5 pressed? Do both have version 0.12.1?
-- Press Ctrl+F9 again after half a minute.
-- Radmin does not work at all: both install ZeroTier and join one network, the mod shows the address after Ctrl+F5.
+- Online, but cannot join: was HOST_1 run? Was the world opened with "Play together (host)" or Ctrl+F5? Do both have version 0.16.0?
+- The FRIEND presses "Join a friend" again after half a minute.
+- Radmin does not work at all: both install ZeroTier and join one network, the mod shows the address when the world has loaded.
 - ZeroTier does not work either: HOST_2_without_VPN.cmd. It opens a port to the internet, better only for the address
   of the FRIEND (the FRIEND opens 2ip.ru with the VPN off and sends the address). After playing, HOST_3 undoes it.
 

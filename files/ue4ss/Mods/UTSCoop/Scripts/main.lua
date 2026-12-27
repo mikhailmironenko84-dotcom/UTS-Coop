@@ -1,13 +1,14 @@
 -- UTSCoop v0.11.0: co-op core for UNDER the SAND (UE4SS Lua).
 -- Ctrl+F5 = host (saves, then listen server). Ctrl+F9 = join host from config.lua. F6 = UTSCoopProbe.
 -- Bus: server->client PlayerController:ClientMessage, client->server PlayerController:ServerChangeName.
-local VERSION = "0.12.1"
+local VERSION = "0.16.0"
 local PREFIX = "UTS|"
 local CHUNK = 4000           -- base64 chars per message
 local SEND_PER_TICK = 4      -- messages per 100 ms
 local WINDOW = 4             -- v0.5.4: world parts per request, v0.10.0: two requests on the way (40 bunches); UE4 drops a client with more than 256 unacknowledged ones
 local cfg = require("config")
 local texts = require("texts")
+local build = require("build") -- v0.16.0: which version of the game this is
 local function L(ru) local other = texts[cfg.Language]; return other and other[ru] or ru end -- v0.10.0: a text for the screen in the language of config.lua
 
 local function P(s) print("[UTSCoop] " .. tostring(s) .. "\n") end
@@ -117,12 +118,14 @@ end
 
 -- v0.5.5: a line on the screen, players do not see the log
 local shownNow = nil
+local menu = nil             -- v0.14.0: menu.lua, when switched on
 local function Hide(w)
   -- after a map change the widget is gone and its address may belong to something else
   if w and w:IsValid() and w:GetClass():GetFName():ToString() == "UserWidget" then w:RemoveFromParent() end
 end
-local function Show(text, seconds)
+local function Show(text, seconds, bad)
   Safe("Show", function()
+    if menu and menu.Say(text, bad) then return end -- in the main menu the place for it is under the line with the address
     Hide(shownNow)
     local w = StaticConstructObject(StaticFindObject("/Script/UMG.UserWidget"), GameInstance())
     w.WidgetTree = StaticConstructObject(StaticFindObject("/Script/UMG.WidgetTree"), w)
@@ -180,7 +183,7 @@ local function ReadFile(path)
 end
 -- v0.6.0: the host may have several addresses (Radmin, Tailscale, home network), the friend's PC tries them in turn
 local pick = 1              -- friend: number of the address that is tried now
-local searchFrom = nil      -- friend: since when the mod looks for the host
+local searchFrom, sentAt = nil, 0 -- friend: since when the mod looks for the host; when the engine was last told to open an address
 local function HostAddresses()
   local out = {}
   for s in (ReadFile(AddressFile()) or ""):gmatch("%S+") do out[#out + 1] = ParseAddress(s) end
@@ -197,7 +200,8 @@ local function WriteFile(path, data) -- compares the result: the disk may be ful
   f:write(data); f:close()
   return ReadFile(path) == data
 end
-local function OpenHost(target) searchFrom = os.time(); Console("open " .. target) end
+local function Open(target) sentAt = os.time(); Console("open " .. target) end
+local function OpenHost(target) searchFrom = os.time(); Open(target) end
 local function ReplaceFile(path, data) -- the game may be reading the slot, it must not see half a file
   local tmp = path .. ".tmp"
   local ok = WriteFile(tmp, data)
@@ -258,7 +262,7 @@ local function VPNOf(ip) for i, net in ipairs(VPN) do if Covers(net, ip) then re
 local function Outside(ip) return not (VPNOf(ip) or Covers(HOME[1], ip) or Covers(HOME[2], ip) or Covers(HOME[3], ip)) end -- address on the internet
 local VIRTUAL = { "vEthernet", "WSL", "VirtualBox", "VMware" } -- networks inside this PC, nobody can come in there
 local function MyAddresses(text) -- from ipconfig; only the word IPv4 and the names of the adapters are the same in every language
-  local vpn, home, adapter = {}, {}, ""
+  local vpn, home, open, adapter = {}, {}, {}, ""
   for line in text:gmatch("[^\r\n]+") do
     if line:match("^%S") then adapter = line end
     local ip = line:find("IPv4", 1, true) and line:match("%d+%.%d+%.%d+%.%d+")
@@ -266,10 +270,11 @@ local function MyAddresses(text) -- from ipconfig; only the word IPv4 and the na
     -- v0.10.0: ZeroTier gives out addresses like those of a home network. After Radmin, before Tailscale (WireGuard is filtered in Russia)
     local rank = ip and (adapter:find("ZeroTier", 1, true) and 1.5 or VPNOf(ip))
     if rank then vpn[#vpn + 1] = ip; vpn[ip] = rank
-    elseif ip and not Outside(ip) then home[#home + 1] = ip end
+    elseif ip and not Outside(ip) then home[#home + 1] = ip
+    elseif ip and not ip:find("^169%.254%.") then open[#open + 1] = ip end -- v0.14.0: this PC stands on the internet itself
   end
   table.sort(vpn, function(a, b) return vpn[a] < vpn[b] end)
-  return vpn, home
+  return vpn, home, open
 end
 local function RuleAllows(rule, ip) -- by the numbers, the words depend on the language of Windows
   local limited = false
@@ -294,6 +299,12 @@ local function WhoHoldsPort(udp, tasks)
   end
   return moved and holder and (names[holder] or "?") or nil
 end
+-- v0.14.0: opened with the button of the menu: the address goes to the clipboard, the host only has to send it
+local function ClipFile() return (os.getenv("LOCALAPPDATA") or "") .. "\\UnderTheSandREDUX\\Saved\\utscoop_clip.txt" end
+local function CopyAddress(ip, done)
+  if not WriteFile(ClipFile(), ip) then done(false); return end
+  RunDiag({ 'clip < "' .. ClipFile() .. '" && echo ##COPIED' }, 1500, function(t) os.remove(ClipFile()); done(t:find("##COPIED", 1, true) ~= nil) end)
+end
 local function HostCheck()
   RunDiag({ "echo ##PORT", "netstat -ano -p udp", "echo ##TASKS", "tasklist", "echo ##IP", "ipconfig", "echo ##FW", 'netsh advfirewall firewall show rule name=UTS-Coop' }, 8000, function(t)
     local port, ip, fw = t:match("##PORT(.-)##IP(.*)##FW(.*)$")
@@ -301,7 +312,7 @@ local function HostCheck()
     local udp, tasks = port:match("^(.-)##TASKS(.*)$")
     local thief = udp and WhoHoldsPort(udp, tasks)
     P("check: game port UDP 7777 open: " .. (thief and "NO, it is held by " .. thief or port:find(":7777%f[%D]") and "YES" or "NO"))
-    local vpn, home = MyAddresses(ip)
+    local vpn, home, open = MyAddresses(ip)
     local mine = table.concat(#vpn > 0 and vpn or home, " ")
     P("check: my addresses: VPN " .. table.concat(vpn, ", ") .. "; home " .. table.concat(home, ", "))
     local rule, closed = fw:find("UTS-Coop", 1, true), {}
@@ -311,18 +322,29 @@ local function HostCheck()
     local text = mine == "" and L("Сервер открыт, но VPN не включён: другу некуда подключаться.")
       or L("Сервер открыт. Друг вводит в консоли: coop ") .. mine
     if #vpn == 0 and mine ~= "" then text = text .. L("\nVPN не включён: этот адрес годится только внутри одной домашней сети.") end
-    if not rule then text = text .. L("\nВ брандмауэре нет правила UTS-Coop, друг может не войти.")
-    elseif #closed > 0 then text = text .. L("\nБрандмауэр не пустит друга по адресу ") .. table.concat(closed, " ") end
+    local wall = not rule and L("\nВ брандмауэре нет правила UTS-Coop, друг может не войти.")
+      or #closed > 0 and L("\nБрандмауэр не пустит друга по адресу ") .. table.concat(closed, " ") or ""
+    text = text .. wall
     if thief then text = L("Порт игры 7777 занят программой ") .. thief .. L(", друг не войдёт.\nЗакройте её и нажмите Ctrl+F5 ещё раз.") end
     local function Tell() -- not over the loading screen
       if NetRole() ~= "server" or #AllRemotePCs() > 0 then return end
       if WorldReady() then Show(text, 30) else After(1000, Tell) end
     end
-    Tell()
+    local give = vpn[1] or open[1]
+    if thief or not (menu and menu.TakeCopy()) then Tell(); return end
+    if not give then
+      text = L("Сервер открыт, но VPN не включён: другу некуда подключаться.") .. L("\nВключите Radmin VPN, ZeroTier или Tailscale и нажмите Ctrl+F5.")
+      Tell(); return
+    end
+    CopyAddress(give, function(copied)
+      text = L("Адрес ") .. give .. (copied and L(" скопирован, отправьте его другу.") or L(": отправьте его другу."))
+        .. (vpn[1] and "" or L("\nЭто ваш настоящий адрес, отправляйте только другу.")) .. wall
+      Tell()
+    end)
   end)
 end
 local whyNot = ""           -- friend: the reason on the screen
-local function ShowFailed(why) Show(L("Не удалось войти к хосту. Ctrl+F9: ещё раз.\n") .. why) end
+local function ShowFailed(why) Show(L("Не удалось войти к хосту. Ctrl+F9: ещё раз.\n") .. why, nil, true) end
 local Waiting = nil         -- friend: function, true while the host has not answered
 local function FriendCheck(hosts)
   whyNot = ""
@@ -341,9 +363,9 @@ local function FriendCheck(hosts)
     for _, a in ipairs(vpn) do kinds[VPNOf(a) or 0] = true end
     for _, a in ipairs(hosts) do if not VPNOf(a) or kinds[VPNOf(a)] then common = true end end
     if not common then whyNot = L("У вас нет адреса VPN, как у хоста (") .. hosts[1] .. L("). Включите VPN и войдите в его сеть.")
-    elseif replies == 0 and Outside(hosts[1]) then whyNot = L("Хост не отвечает: он не нажал Ctrl+F5 или порт UDP 7777 закрыт на его роутере.")
+    elseif replies == 0 and Outside(hosts[1]) then whyNot = L("Хост не отвечает: он ещё не открыл игру для друга или порт UDP 7777 закрыт на его роутере.")
     elseif replies == 0 then whyNot = L("Компьютер хоста не отвечает. Проверьте адрес и VPN у обоих.\nWindows иногда просто не отвечает на такую проверку, попробуйте ещё раз: Ctrl+F9.")
-    else whyNot = L("Компьютер хоста на связи, но игра на нём молчит: хост не нажал Ctrl+F5 или мешает его брандмауэр.") end
+    else whyNot = L("Компьютер хоста на связи, но игра на нём молчит: хост ещё не открыл её для друга или мешает его брандмауэр.") end
     if zapret then whyNot = whyNot .. L("\nРаботает zapret: если связи не будет, добавьте адрес хоста в его исключения.") end
     if Waiting() then Show(whyNot) end
   end)
@@ -575,7 +597,7 @@ end
 On("HELLO", function(rest, fromPC)
   local sc = FindFirstOf("BP_SaveController_C")
   if sc and sc:IsValid() and not WorldReady() then return end -- the friend repeats HELLO
-  local ver, has = rest:match("^([^|]*)|?(.*)$")
+  local ver, has, number = rest:match("^([^|]*)|?([^|]*)|?(.*)$")
   local key = fromPC and PCKey(fromPC)
   if not key or refused[key] then return end
   P("friend connected, mod v" .. ver .. (ver == VERSION and "" or ("  MISMATCH, host has v" .. VERSION)))
@@ -604,7 +626,8 @@ On("HELLO", function(rest, fromPC)
       if PCKey(pc) ~= key and was and now and now - was >= 10 then Kick(pc, "it has been silent for 10 s and never said HELLO") end
     end
   end
-  SendToClients("WELCOME|" .. VERSION)
+  build.Meet(number)
+  SendToClients("WELCOME|" .. VERSION .. "|" .. build.Mine())
   -- v0.5.6: the host may have died while the friend was loading, then the friend holds the world from before that
   local fresh = Outgoing and has == tostring(Outgoing.id) and os.time() - Outgoing.at < 600 -- an hour later the host has another world
   if cfg.SyncWorldOnJoin and not fresh then
@@ -613,7 +636,8 @@ On("HELLO", function(rest, fromPC)
     HostSendSave()
   end
 end)
-On("WELCOME", function(ver)
+On("WELCOME", function(rest)
+  local ver, number = rest:match("^([^|]*)|?(.*)$")
   local pc = LocalPC()
   local key = pc and PCKey(pc) or "?"
   if WelcomedPC == key then return end
@@ -627,6 +651,7 @@ On("WELCOME", function(ver)
     After(4000, function() Show(text, 20) end) -- the main menu is back by then
     return
   end
+  build.Meet(number)
   if Synced then RejoinPending, worldData = false, nil end
 end)
 
@@ -643,7 +668,7 @@ local function HelloTick()
   helloAt = os.time()
   helloCount = helloCount + 1
   P("sending HELLO to host, try " .. helloCount)
-  pc:ServerChangeName(PREFIX .. "HELLO|" .. VERSION .. "|" .. (Synced or "0"))
+  pc:ServerChangeName(PREFIX .. "HELLO|" .. VERSION .. "|" .. (Synced or "0") .. "|" .. build.Mine())
 end
 
 -- ---------- friend's place in the world (v0.5.4) ----------
@@ -679,7 +704,8 @@ On("READY", function(again, fromPC)
     Walk(hero)
     if Seats then Seats.Tell() end
     if cfg.TwoCars ~= false then require("convoy").Placed() end
-    P("friend placed next to you"); Show(L("Друг подключился."))
+    local warning = build.Warning()
+    P("friend placed next to you"); Show(L("Друг подключился.") .. (warning and "\n" .. warning or ""), warning and 20)
   end
   SendToClients("PLACED")
 end)
@@ -689,6 +715,9 @@ On("PLACED", function()
   placedPC, respawn = PCKey(pc), false
   Walk(hero)
   P("you are next to the host")
+  local waits = cfg.SyncWorldOnJoin and (RejoinPending or not Synced) -- the world is still to come, the text about it would take the place of this one
+  local warning = not waits and build.Warning()
+  if warning then Show(warning, 20) end
 end)
 local function PlaceTick() -- repeated until PLACED arrives
   local pc = LocalPC()
@@ -711,10 +740,15 @@ local damageRate = 1
 local settingsFor = nil -- the hero that already has this player's settings
 local hookedAt = {}
 
-local function HookOnce(path, fn) -- hooks again when the game has reloaded the blueprint
+local notThere = {}
+local function HookOnce(path, fn, after) -- hooks again when the game has reloaded the blueprint
   local f = StaticFindObject(path)
-  if not f:IsValid() or hookedAt[path] == f:GetAddress() then return end
-  RegisterHook(path, fn)
+  if not f:IsValid() then -- v0.13.0: said once, after an update of the game one sees what has got another name
+    if not notThere[path] and WorldReady() then notThere[path] = true; P("the game has no function " .. path) end
+    return
+  end
+  if hookedAt[path] == f:GetAddress() then return end
+  if after then RegisterHook(path, fn, after) else RegisterHook(path, fn) end
   hookedAt[path] = f:GetAddress()
 end
 
@@ -830,7 +864,10 @@ if RegisterLoadMapPreHook then
     Outbox = {} -- they were about the old world
     settingsFor, waitingCars, takenCars = nil, {}, {}
     require("mirror").Forget()
-    if Seats then Seats.Forget(); require("players").Forget(); require("items").Forget(); require("purse").Forget(); require("convoy").Forget(); require("contact").Forget() end
+    if Seats then Seats.Forget(); require("players").Forget(); require("items").Forget(); require("purse").Forget(); require("convoy").Forget(); require("contact").Forget()
+      require("night").Forget(); require("lights").Forget(); require("idle").Forget(); require("dash").Forget() end
+    require("parts").Forget()
+    if menu then menu.Forget() end
   end)
 end
 
@@ -857,7 +894,7 @@ local function NextAddress()
   Try = nil
   local why = Lost() and L("Связь с хостом потеряна. Возвращаюсь к нему.") or whyNot
   if why ~= "" then Show(why) end -- the search takes up to 3 minutes, without a text it looks like a hang
-  P("net: silence, trying " .. (same and "again from another port" or "the next address")); Console("open " .. JoinTarget())
+  P("net: silence, trying " .. (same and "again from another port" or "the next address")); Open(JoinTarget())
 end
 local function KeepAddress() -- the address that worked goes first
   local all = HostAddresses()
@@ -918,7 +955,7 @@ local function ConnTick()
     if Try and Try.driver ~= DriverId(pending) then Try = nil end -- "coop" or Ctrl+F9 once more while connecting
     if not Try then
       Try = { start = os.time(), first = last, answered = false, said = 0, driver = DriverId(pending), ran = 0, last = last, quiet = 0, tick = os.time(), looks = 0 }
-      if not UseCoopSlot() then Console("disconnect") end -- also covers a plain "open <IP>"
+      if not UseCoopSlot() then Try.own = true; Console("disconnect") end -- also covers a plain "open <IP>"
       pending.ResolutionConnectionTimeout = FRIEND_WAITS -- 20 s is too short for a slow PC
       P(string.format("net: connecting to host... (timeouts %.0f / %.0f s)", pending.InitialConnectTimeout, pending.ConnectionTimeout))
     end
@@ -943,6 +980,10 @@ local function ConnTick()
     else
       P("net: FAILED after " .. waited .. " s, answer from host: " .. Answer())
       local why = Try.answered and "" or whyNot
+      if waited <= 3 and not Try.own then -- v0.16.0: the engine turns another version of the game away by itself, in the first second and without a word
+        P("net: refused at once, most likely the host has another version of the game")
+        whyNot = L("Хост отказал: похоже, разные версии игры. Обновите её в Steam у обоих."); why = whyNot
+      end
       -- the engine goes back to the main menu now, a text shown before that would be lost
       if not Lost() then After(3000, function() if not Try and NetRole() ~= "client" then ShowFailed(why) end end) end
     end
@@ -1010,6 +1051,7 @@ local function TimeTick()
   if w.TimePlayRate ~= 1 then timeSentAt = 0; return end -- he sleeps, the time goes out when he wakes up
   if os.time() - timeSentAt < 10 then return end
   timeSentAt = os.time()
+  if Seats then require("night").Tell() end
   SendToClients("TIME|" .. w.CurrentHour .. "|" .. w["Current Minute"] .. "|" .. w["Before Weather"] .. "|" .. (Drawn[now] or -1) .. "|" .. Drawn[after])
 end
 On("TIME", function(rest)
@@ -1022,6 +1064,7 @@ On("TIME", function(rest)
   local other = tonumber(hour) == w.CurrentHour and tonumber(minute) > 15 and w["Current Minute"] > 15 and tonumber(weather) ~= w["Before Weather"]
   if math.min(late, 1440 - late) > 3 or other then
     w["Time Skip"](w, tonumber(hour), tonumber(minute), tonumber(weather))
+    require("night").Look() -- v0.13.0: the sky of the other weather is still light, not one picture of it
     P("time of the host: " .. hour .. ":" .. minute)
   end
 end)
@@ -1047,6 +1090,8 @@ local function FixTrailers()
     end
   end
 end
+require("parts").Init({ P = P })
+build.Init({ P = P, L = L })
 if cfg.Seats ~= false then
   Seats = require("seats")
   local api = {
@@ -1069,6 +1114,12 @@ if cfg.Seats ~= false then
   require("purse").Init(api) -- v0.9.0: the friend's own money and needs
   if cfg.TwoCars ~= false then require("convoy").Init(api) end -- v0.12.0: two cars through the tunnel
   if cfg.CarContact ~= false then require("contact").Init(api) end -- v0.12.0: two cars run into each other
+  api.WorldReady, api.Console = WorldReady, Console
+  require("night").Init(api) -- v0.13.0: a dark night, the same for both
+  require("lights").Init(api) -- v0.13.0: longer headlights, weaker at night
+  if cfg.MaxGraphics ~= false then require("graphics").Init(api) end -- v0.13.0: the highest level of the menu as it should be
+  if cfg.SleepIdle ~= false then require("idle").Init(api) end -- v0.15.0: what nobody is near works less often
+  if cfg.DashLight ~= false then require("dash").Init(api) end -- v0.15.1: the instruments of a car can be read at night
 end
 
 -- ---------- the game loads another map (v0.5.5) ----------
@@ -1085,6 +1136,8 @@ RegisterHook("/Script/Engine.GameplayStatics:OpenLevel", function(_, _, level, _
     P("only the host can finish the trip, going back to him")
   else -- the player's own choice: main menu, another world
     if Seats and o == "NewGame" then require("purse").NewGame() end
+    local add = menu and role == "standalone" and menu.Opens(level:get():ToString(), o) or o
+    if add ~= o then options:set(add); P("host: the world is opened for the friend from the menu") end
     inCoop, Back = false, nil
     RejoinPending, worldData = false, nil -- if he plays File 3 alone, the download must not come over it later
   end
@@ -1294,19 +1347,38 @@ RegisterKeyBind(Key.F5, {ModifierKey.CONTROL}, function()
 end)
 RegisterKeyBind(Key.F9, {ModifierKey.CONTROL}, function() ExecuteInGameThread(function() Join() end) end)
 
+local function JoinBy(list) -- saves the addresses and joins
+  local addr = table.concat(list, " ")
+  pick = 1
+  if ReplaceFile(AddressFile(), addr) then P("host address saved: " .. addr) else P("cannot save host address") end
+  if not DIRECT then P("Direct = false in config.lua, the address is ignored") end
+  After(100, function() Join() end)
+end
+if cfg.MainMenu ~= false and DIRECT then -- v0.14.0
+  menu = require("menu")
+  menu.Init({
+    P = P, L = L, GameLoop = GameLoop, LocalPC = LocalPC, ParseAddress = ParseAddress, JoinBy = JoinBy, MAP = cfg.ListenMap:match("[^/]+$"),
+    SavedAddress = function() return table.concat(HostAddresses(), " ") end,
+    Joining = function() return Try ~= nil or searchFrom ~= nil and os.time() - sentAt < 5 end,
+  })
+end
+
 -- console: "coop 26.1.2.3" saves the host's address (or several, with spaces) and joins; later Ctrl+F9 is enough
+-- v0.13.0: "coop night 0.1 0.1" how light the ground and the sky are at night
 RegisterConsoleCommandHandler("coop", function(_, params)
+  if Seats and (params[1] or ""):lower() == "night" then
+    local words = {}
+    for i = 2, #params do words[#words + 1] = params[i] end
+    require("night").Command(words)
+    return true
+  end
   local list = {}
   for i = 1, #params do
     list[i] = ParseAddress(params[i])
     if not list[i] then list = {}; break end
   end
   if #list == 0 then P("usage: coop <host IP>, for example: coop 26.1.2.3"); Show(L("Пример: coop 26.1.2.3")); return true end
-  local addr = table.concat(list, " ")
-  pick = 1
-  if ReplaceFile(AddressFile(), addr) then P("host address saved: " .. addr) else P("cannot save host address") end
-  if not DIRECT then P("Direct = false in config.lua, the address is ignored") end
-  After(100, function() Join() end)
+  JoinBy(list)
   return true
 end)
 

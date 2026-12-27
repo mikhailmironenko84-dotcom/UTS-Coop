@@ -1,7 +1,7 @@
 -- UTSCoop seats (v0.5.4, experimental): car sync through the vehicle plugin's own netcode,
 -- friend can drive (car ownership handed to the friend), passenger seat on G, one driver at a time.
 local M = {}
-local P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, FriendHero, Placed, cfg, FixTrailers
+local P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, FriendHero, Placed, cfg, FixTrailers, HookOnce
 local Show, L -- v0.12.1
 local After -- v0.9.3: never ExecuteWithDelay, it runs beside the game thread and breaks the Lua state
 
@@ -206,6 +206,41 @@ local function PassThroughCars(hero)
     solid = nil
   end) end)
 end
+-- v0.13.0: a friend who gets out is free on his PC at once, the host hears of it later (0.3 to 1 s over a bad line). A word about the seat that the
+-- host has sent before that hung him on the car again, which had rolled on, and let him go there: 5 m away for half a second (live: run207, run211)
+local out = nil    -- client: { car } from which he got out, until the host knows it, 2 s at most
+local free = nil   -- where he stood right before the engine reads the word of the host
+local function GotOut(car)
+  if NetRole() ~= "client" or not (car and car:IsValid()) then return end
+  local now = { car = car:GetAddress() }
+  out = now
+  After(2000, function() if out == now then out = nil end end)
+end
+local function BeforeHang(self)
+  free = nil
+  if not (myCar or out) or Seated then return end -- nearly always
+  local from = myCar and myCar:IsValid() and myCar:GetAddress() or out and out.car
+  if not from or NetRole() ~= "client" then return end
+  local me = LocalHero()
+  if not me or self:get():GetAddress() ~= me:GetAddress() or me.ImInCar and me.ImInCar:IsValid() or not Stands(me) then return end
+  free = { me = me, from = from, place = me:K2_GetActorLocation(), turn = me:K2_GetActorRotation() }
+end
+local function AfterHang()
+  local was = free
+  free = nil
+  if not was then return end
+  local on = was.me:GetAttachParentActor()
+  if not on:IsValid() then out = nil; return end -- the host knows it now
+  if on:GetAddress() ~= was.from then return end
+  was.me:K2_DetachFromActor(1, 1, 1)
+  was.me:K2_SetActorRotation(was.turn, true)
+  was.me:K2_SetActorLocation(was.place, false, {}, true)
+  P("seats: out already, the host did not know it yet")
+end
+local function HookHang()
+  HookOnce("/Script/Engine.Actor:OnRep_AttachmentReplication", function(self) Safe("seats.out", BeforeHang, self) end, function() Safe("seats.out", AfterHang) end)
+end
+
 local function SitPassenger(car) -- car: this very one, however fast it drives; without it the nearest one
   local hero = LocalHero(); if not hero then return end
   if Seated then -- stand up
@@ -214,6 +249,7 @@ local function SitPassenger(car) -- car: this very one, however fast it drives; 
     DetachHero(hero, (car and car:IsValid()) and ExitPoint(car) or nil)
     Send("PAX_OFF|" .. ((car and car:IsValid()) and fmt(ExitPoint(car)) or ""))
     Seated = nil
+    GotOut(car)
     P("seats: left passenger seat")
     return
   end
@@ -409,6 +445,7 @@ local function OnLocalExit(car)
   if Driving[key] ~= MyRole() then return end
   Driving[key] = nil
   LeaveControl(car)
+  GotOut(car)
   local hero = LocalHero()
   Send("DRV_OFF|" .. MyRole() .. "|" .. key .. "|" .. (hero and fmt(hero:K2_GetActorLocation()) or ""))
   P("seats: I stopped driving " .. key)
@@ -1031,7 +1068,7 @@ end
 
 function M.Init(api)
   After, Show, L = api.After, api.Show, api.L
-  P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, FriendHero, Placed, cfg, FixTrailers = api.P, api.Safe, api.Send, api.NetRole, api.LocalPC, api.RemotePCs, api.LocalHero, api.FriendHero, api.Placed, api.cfg, api.FixTrailers
+  P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, FriendHero, Placed, cfg, FixTrailers, HookOnce = api.P, api.Safe, api.Send, api.NetRole, api.LocalPC, api.RemotePCs, api.LocalHero, api.FriendHero, api.Placed, api.cfg, api.FixTrailers, api.HookOnce
   api.On("PAX_ON", OnPaxOn); api.On("PAX_OFF", OnPaxOff)
   api.On("ENG", OnEngine); api.On("KEY", OnKey); api.On("FILL", OnFill)
   api.On("COND", OnCondition); api.On("MEND", OnMend); api.On("FIX", OnFix); api.On("PART", OnPart); api.On("PARTS", OnParts); api.On("TAPE", OnTape); api.On("CAP", OnCap); api.On("HUE", OnHue)
@@ -1054,7 +1091,7 @@ function M.Init(api)
     if second then Safe("seats.names", NameTick); Safe("seats.shared", SharedTick); Safe("seats.wheels", WheelTick)
     else Safe("seats.engine", EngineTick); Safe("seats.fit", FitTick) end
   end)
-  GameLoop(3000, function() Safe("seats.parts", PartsTick); Safe("seats.hookfix", HookFix); Safe("seats.hookstates", HookStates) end)
+  GameLoop(3000, function() Safe("seats.parts", PartsTick); Safe("seats.hookfix", HookFix); Safe("seats.hookstates", HookStates); Safe("seats.hookhang", HookHang) end)
   RegisterKeyBind(Key.G, function()
     ExecuteInGameThread(function() if NetRole() ~= "standalone" then Safe("seats.G", SitPassenger) end end)
   end)

@@ -31,12 +31,12 @@ return {
       "You have no VPN address like the host's (",
     ["). Включите VPN и войдите в его сеть."] =
       "). Turn on the VPN and join its network.",
-    ["Хост не отвечает: он не нажал Ctrl+F5 или порт UDP 7777 закрыт на его роутере."] =
-      "The host does not answer: Ctrl+F5 was not pressed, or UDP port 7777 is closed on the host's router.",
+    ["Хост не отвечает: он ещё не открыл игру для друга или порт UDP 7777 закрыт на его роутере."] =
+      "The host does not answer: the game there is not open for a friend yet, or UDP port 7777 is closed on the host's router.",
     ["Компьютер хоста не отвечает. Проверьте адрес и VPN у обоих.\nWindows иногда просто не отвечает на такую проверку, попробуйте ещё раз: Ctrl+F9."] =
       "The host's computer does not answer. Check the address and the VPN on both sides.\nSometimes Windows just does not answer this check, try again: Ctrl+F9.",
-    ["Компьютер хоста на связи, но игра на нём молчит: хост не нажал Ctrl+F5 или мешает его брандмауэр."] =
-      "The host's computer is online, but the game on it is silent: Ctrl+F5 was not pressed, or the firewall blocks it.",
+    ["Компьютер хоста на связи, но игра на нём молчит: хост ещё не открыл её для друга или мешает его брандмауэр."] =
+      "The host's computer is online, but the game on it is silent: it is not open for a friend yet, or the firewall blocks it.",
     ["\nРаботает zapret: если связи не будет, добавьте адрес хоста в его исключения."] =
       "\nzapret is running: if there is no connection, add the host's address to its exceptions.",
     ["Загружаю мир хоста. Игра загрузит его дважды."] =
@@ -51,6 +51,12 @@ return {
       "the friend",
     ["хоста"] =
       "the host",
+    ["У вас другая версия игры. Мод на ней ещё не проверен, возможны ошибки."] =
+      "This is another version of the game. The mod has not been tested with it yet, there may be errors.",
+    ["У вас разные версии игры. Обновите её в Steam у обоих."] =
+      "You have different versions of the game. Update it in Steam on both PCs.",
+    ["Хост отказал: похоже, разные версии игры. Обновите её в Steam у обоих."] =
+      "The host refused: probably different versions of the game. Update it in Steam on both PCs.",
     ["Друг подключился."] =
       "The friend has joined.",
     ["Нет ответа от хоста "] =
@@ -59,5 +65,31 @@ return {
       "No answer from the friend for ",
     [" с"] =
       " s",
+    ["Ночь задаёт хост: команду вводит он."] =
+      "The host sets the night: the command is for him.",
+    ["Пример: coop night 0.1 (земля) или coop night 0.1 0.1 (земля и небо).\nОт 0.02 до 1, где 1 = как в игре. Сейчас: "] =
+      "Example: coop night 0.1 (ground) or coop night 0.1 0.1 (ground and sky).\nFrom 0.02 to 1, 1 = as in the game. Now: ",
+    ["Свет ночью, земля и небо: "] =
+      "Light at night, ground and sky: ",
+    ["Играть вдвоём (хост)"] =
+      "Play together (host)",
+    ["Войти к другу"] =
+      "Join a friend",
+    ["IP хоста"] =
+      "the host's IP",
+    ["Подключаюсь…"] =
+      "Connecting…",
+    ["Это не адрес. Введите IP хоста, например 26.1.2.3"] =
+      "This is not an address. Type the host's IP, for example 26.1.2.3",
+    ["\nВключите Radmin VPN, ZeroTier или Tailscale и нажмите Ctrl+F5."] =
+      "\nSwitch on Radmin VPN, ZeroTier or Tailscale and press Ctrl+F5.",
+    ["Адрес "] =
+      "The address ",
+    [" скопирован, отправьте его другу."] =
+      " is copied, send it to your friend.",
+    [": отправьте его другу."] =
+      ": send it to your friend.",
+    ["\nЭто ваш настоящий адрес, отправляйте только другу."] =
+      "\nThis is your real address, send it only to your friend.",
   },
 }

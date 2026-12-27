@@ -226,7 +226,7 @@ end
 local function MusicTick()
   local role, seen = NetRole(), {}
   for _, a in ipairs(FindAllOf("BP_RecordPlayer_C") or {}) do
-    if a:IsValid() and not a.bActorIsBeingDestroyed then
+    if a:IsValid() and not a.bActorIsBeingDestroyed and a.Audio:IsValid() then
       local id, key, song, state = a:GetFullName(), KeyOf(a), Song(a), STATE.BP_RecordPlayer_C[1](a)
       local w = Music[id] or { last = os.time(), time = 0 } -- just loaded it has no song yet
       seen[id] = w

@@ -4,7 +4,7 @@ A co-op mod that lets **two players** travel through **UNDER the SAND** together
 
 The game itself is made for one player. With the mod one player opens their world and the other one joins it over the internet. From then on both see each other, drive the same car, open the same doors, pick up the same things and shop in the same store.
 
-**[Download UTS-Coop_v0.12.1_EN.zip](download/UTS-Coop_v0.12.1_EN.zip?raw=true)**: the same archive for both players. Version 0.12.1, a test version.
+**[Download UTS-Coop_v0.16.0_EN.zip](download/UTS-Coop_v0.16.0_EN.zip?raw=true)**: the same archive for both players. Version 0.16.0, a test version.
 
 Unofficial, not connected with the developer of the game. Both players need their own copy of the game on Steam.
 
@@ -15,8 +15,8 @@ There are two roles. Any player can take either of them.
 - **HOST**: the player whose world is played. The progress is stored in the HOST's save.
 - **FRIEND**: the player who joins the HOST.
 
-1. The HOST loads a world and opens it with one key.
-2. The FRIEND types the address of the HOST. The mod sends the HOST's world to the FRIEND and loads it there.
+1. The HOST opens a world with a button in the main menu.
+2. The FRIEND enters the address of the HOST in the main menu. The mod sends the HOST's world to the FRIEND and loads it there.
 3. While they play, the two games tell each other what each player does: moving, driving, doors, things, car parts.
 4. Where only one answer is possible, the HOST's game decides: the weather, the time of day, or who gets a thing that both grab at once.
 5. If the connection breaks, the mod brings the FRIEND back by itself.
@@ -46,10 +46,12 @@ Either player can drive, the other one rides along as a passenger or drives a se
 1. **Both:** close the game, extract the whole archive, run `1_INSTALL.bat`. It makes a copy of the saves first.
 2. **HOST:** run `HOST_1_firewall_for_VPN.cmd` once, also after an update from an older version.
 3. **Both:** join one Radmin VPN network. `CHECK_NETWORK.cmd` changes nothing and says what is still missing.
-4. **HOST:** load a world, wait half a minute, press **Ctrl+F5**. The screen shows a line like `coop 26.1.2.3`. Send it to the FRIEND.
-5. **FRIEND:** stay in the main menu, press **F10**, type that line, press Enter. The world loads twice, this takes up to three minutes.
+4. **HOST:** in the main menu press **Play together (host)** and choose a world. When it has loaded, the address is on the screen and already copied: paste it into the chat with the FRIEND.
+5. **FRIEND:** in the main menu paste that address (Ctrl+V) into the line next to **Join a friend** and press the button. The world loads twice, this takes up to three minutes.
 
-Next time **Ctrl+F9** in the main menu is enough for the FRIEND.
+Next time the address is already in the line, **Join a friend** is enough.
+
+If the menu does not work: the HOST loads a world, waits half a minute and presses **Ctrl+F5**. The FRIEND presses **F10** in the main menu, types `coop 26.1.2.3` with the address of the HOST and presses Enter.
 
 Step by step: [guide for the HOST](HOST_GUIDE.txt), [guide for the FRIEND](FRIEND_GUIDE.txt), [details and all texts on the screen](DETAILS.txt).
 
@@ -62,11 +64,12 @@ Step by step: [guide for the HOST](HOST_GUIDE.txt), [guide for the FRIEND](FRIEN
 
 ## Good to know
 
-- Both players need the same version of the mod. With different versions the mod shows a message.
+- Both players need the same version of the mod and of the game. With different versions the mod shows a message.
 - On the FRIEND's computer "File 3" in the menu is used for the HOST's world. Do not keep an own world there. "File 1" and "File 2" are not touched.
 - The HOST drives into the tunnel to a new biome. The world loads again and the FRIEND comes back without doing anything.
 - Two cars can go: when the HOST drives in, the FRIEND must sit at the wheel of the second one. Otherwise it goes home to the garage.
-- Something new gets in the way? Parts of 0.12 can be turned off in `config.lua`, the same on both computers, see [details](DETAILS.txt).
+- The game has been updated? The main menu says when the mod has not been tested with that version yet.
+- Something gets in the way? Night, headlights, menu buttons and other parts can be changed or turned off in `config.lua`, see [details](DETAILS.txt).
 - The game itself saves the world rarely. In a long session the HOST presses Ctrl+F5 once an hour.
 - After a lost connection, a crash or a restart of the HOST's game the mod tries to bring the FRIEND back for up to 15 minutes.
 - `HOST_2_without_VPN.cmd` opens a port to the internet, for the FRIEND's address only or for everybody. Run it only when no VPN works, and `HOST_3_undo.cmd` after playing.
@@ -78,19 +81,27 @@ Step by step: [guide for the HOST](HOST_GUIDE.txt), [guide for the FRIEND](FRIEN
 - Two cars of the same model may swap their drivers in a tunnel. Nothing is lost.
 - The in-game voice has not been tested. Use Discord or Telegram.
 - The driver cannot get out of a car that lies on its side, as in the game itself. "Restore the car" in the pause menu helps.
-- The version before this one was played between two homes for almost two hours: England and Russia, over Radmin VPN, in one car. Version 0.12.1 itself has been tested in two copies of the game on one computer with a simulated bad connection. A trailer behind the FRIEND, two cars at once and their collisions have not been tried between two homes yet.
+- Version 0.12.0 was played between two homes for almost two hours: England and Russia, over Radmin VPN, in one car. Everything newer has been tested only in two copies of the game on one computer with a simulated bad connection, up to three hours in a row. The new menu buttons have been pressed there with the keyboard, not with the mouse. A trailer behind the FRIEND, two cars at once and their collisions have not been tried between two homes yet.
 
 Something went wrong: leave the game and, without starting it again, run `3_COLLECT_LOG.bat`. The log contains the VPN addresses of the players.
 
-## New in 0.12.1
+## New in 0.16.0
+
+- **Buttons in the main menu.** The HOST opens the game with "Play together (host)" and the address is copied by itself. The FRIEND pastes it next to "Join a friend". The console is no longer needed.
+- **Dark nights.** Ground and sky are ten times darker than in the game, the same for both players. Lamps and lit rooms stand out three times as much. The HOST changes it while playing with the console command `coop night 0.1 0.1`; `coop night 1 1` is the night of the game itself.
+- **Headlights** reach three times as far, about 60 to 70 m.
+- **Instruments** of a car are weakly lit at night.
+- **More frames with the same picture.** Cars and wheels that nobody is near work five times a second, and at the highest quality level the fog is calculated less finely. Measured on one PC: about a third more frames in a tunnel, a quarter more in a house, almost no difference on the road.
+- At the highest quality level of the menu the shadows of the sun reach twice as far.
+- The FRIEND who gets out of a moving car is no longer pulled back to it.
+- The mod says when the two players have different versions of the game, or when it has not been tested with the installed one.
+
+## New in 0.12
 
 - A player who gets out of a leaning, overturned or moving car stands upright. Before, the player could go on lying and "falling" for ever.
 - Out of a car that lies on its side the passenger steps out next to it, not into it.
 - The free camera of the game can be switched off with the same command and no longer confuses the mod.
 - G at the wheel says that you have to get out first.
-
-## New in 0.12
-
 - Two cars at once, also of the same model. The second one goes through the tunnel when the FRIEND sits at its wheel.
 - The FRIEND can tow a trailer at full speed.
 - Two cars that run into each other are no longer thrown into the air.
