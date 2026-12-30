@@ -3,6 +3,7 @@
 local M = {}
 local P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, FriendHero, Placed, cfg, FixTrailers, HookOnce
 local Show, L -- v0.12.1
+local parts = require("parts")
 local After -- v0.9.3: never ExecuteWithDelay, it runs beside the game thread and breaks the Lua state
 
 local Driving = {}      -- carClass -> "host" | "friend"
@@ -80,12 +81,15 @@ end
 
 -- v0.12.0 (r1): a hero looks in directions of the world, so the cab turned away under the eyes of the passenger. He sits down
 -- looking out of the windscreen, then only the turn of the car is added to where he looks.
-local function PassengerView()
-  local s = Seated; if not s then return end
-  local pc, hero = LocalPC(), LocalHero()
-  if not (pc and hero and s.car:IsValid() and pc.Pawn:IsValid() and pc.Pawn:GetAddress() == hero:GetAddress()) then return end
+local function InSeat() -- his controller and his hero, while he really sits there
+  local s, pc, hero = Seated, LocalPC(), LocalHero()
+  if not (s and pc and hero and s.car:IsValid() and pc.Pawn:IsValid() and pc.Pawn:GetAddress() == hero:GetAddress()) then return end
   local at = hero:GetAttachParentActor()
-  if not (at:IsValid() and at:GetAddress() == s.car:GetAddress()) then return end
+  if at:IsValid() and at:GetAddress() == s.car:GetAddress() then return pc, hero end
+end
+local function PassengerView()
+  local s, pc = Seated, InSeat()
+  if not pc then return end
   local cab = s.car:K2_GetActorRotation()
   local turn = s.yaw and cab.Yaw - s.yaw -- a full turn more or less looks the same way
   if turn and math.abs(turn) < 0.01 then return end
@@ -93,6 +97,70 @@ local function PassengerView()
   pc:SetControlRotation({ Pitch = look.Pitch, Yaw = look.Yaw + (turn or 0), Roll = 0 })
   s.yaw = cab.Yaw
 end
+
+-- v0.18.0: the passenger looks at the car from outside, with the key with which its driver does. On his PC the car has the same camera
+-- behind it and turns it by itself as soon as it is on; the driver notices nothing.
+local VIEW_KEY = "keyCarChangeCanera" -- spelled so in the game
+local outside, tilt = nil, nil -- the car that he looks at from outside; how far up he looked last
+local viewKeys, pressed = nil, false
+local function Around(degrees) return (degrees + 180) % 360 - 180 end
+local function Eyes(car, out)
+  local all = {}
+  for _, name in ipairs({ "armOutside", "camOutside", "armInside", "camInside" }) do all[#all + 1] = parts.Object(car, name) end -- all are there, or nothing is changed
+  for i, it in ipairs(all) do it:SetActive((i <= 2) == out, false) end
+end
+local function ViewBack() -- through his own eyes again, wherever he is now
+  local car, pc, hero = outside, LocalPC(), LocalHero()
+  if not car then return end
+  outside = nil
+  if car:IsValid() then
+    car.CameraRot = { Pitch = -10, Yaw = 0, Roll = 0 } -- as the game leaves it when a driver gets out
+    pcall(Eyes, car, false)
+  end
+  if not (pc and hero) then return end
+  require("players").Own(nil)
+  if not (hero.ImInCar and hero.ImInCar:IsValid()) then pc:SetViewTargetWithBlend(hero, 0, 0, 0, false) end -- at the wheel the game has set it
+  pc.MyHUD:SetVisibleCrosshair(true)
+  hero:SetVisibilityCurrentItemInHand(false) -- true hides it
+end
+local function ViewOut(pc, hero, car)
+  outside, tilt = car, nil
+  Eyes(car, true)
+  require("players").Own(car)
+  pc:SetViewTargetWithBlend(car, 0, 0, 0, false)
+  pc.MyHUD:SetVisibleCrosshair(false)
+  hero:SetVisibilityCurrentItemInHand(true)
+end
+local function ViewTurn(pc, hero, car) -- his mouse turns his look as on foot, the arm goes after it
+  local look = pc:GetControlRotation()
+  local now = Around(look.Pitch)
+  local up = now
+  if tilt and (pc.InputPitchScale > 0) ~= car.ThirdPersonMouseInvert then up = 2 * tilt - now end -- the menu can turn up and down round for this view alone
+  up = math.max(-85, math.min(50, up)) -- as at the driver
+  if math.abs(up - now) > 0.01 then pc:SetControlRotation({ Pitch = up, Yaw = look.Yaw, Roll = 0 }) end
+  tilt = up
+  car.CameraRot = { Pitch = up, Yaw = look.Yaw - car:K2_GetActorRotation().Yaw, Roll = 0 }
+  local wheel = pc:GetInputAxisValue(FName("MouseWheelScroll"))
+  if wheel == 0 then return end
+  car.DemoCamArmLength = math.max(car.CameraZoomMin, math.min(1500, car.DemoCamArmLength - 20 * wheel)) -- the numbers of the driver
+  hero:SetVisibilityCurrentItemInHand(true) -- the wheel has also given him the next thing into his hand
+end
+local viewOutside = parts.New("passenger from outside", function()
+  local pc, hero = InSeat()
+  if outside and not (pc and outside:IsValid() and outside:GetAddress() == Seated.car:GetAddress()) then ViewBack() end
+  if not pc then return end
+  if not viewKeys then
+    local all = StaticFindObject("/Script/Engine.Default__InputSettings").ActionMappings
+    viewKeys = {}
+    for i = 1, #all do if all[i].ActionName:ToString() == VIEW_KEY then viewKeys[#viewKeys + 1] = { KeyName = FName(all[i].Key.KeyName:ToString()) } end end
+    parts.Need(#viewKeys > 0, VIEW_KEY)
+  end
+  local now = false
+  for _, key in ipairs(viewKeys) do now = now or pc:IsInputKeyDown(key) end
+  if now and not pressed then if outside then ViewBack() else ViewOut(pc, hero, Seated.car) end end
+  pressed = now
+  if outside then ViewTurn(pc, hero, outside) end
+end, ViewBack)
 
 -- v0.9.3: the host would compare the place of the friend in the seat with his own copy of the car, which is always a bit ahead, and move him there for a frame
 local function Corrected(hero, on) hero.CharacterMovement.bIgnoreClientMovementErrorChecksAndCorrection = not on end
@@ -147,6 +215,7 @@ end
 
 function M.ConfigureCars()
   PeopleAtTheDoor()
+  if NetRole() == "client" then for _, trailer in ipairs(FindAllOf("Vehicle_Demo_TrailerBase_C") or {}) do if trailer:IsValid() and not trailer:HasAuthority() then M.TrailerNet(trailer) end end end -- the host: FixTrailers
   for _, car in ipairs(FindAllOf("Vehicle_DemoBase_C") or {}) do
     if car:IsValid() then
       if cfg.CarSync == "plugin" then
@@ -178,16 +247,19 @@ function M.CarsTalk(on)
   if cfg.CarSync ~= "plugin" then return end
   local me = LocalHero()
   local inside = me and me.ImInCar and me.ImInCar:IsValid() and me.ImInCar:GetAddress()
-  for _, car in ipairs(FindAllOf("Vehicle_DemoBase_C") or {}) do
-    if car:IsValid() then
-      local key = car:GetAddress()
-      local mine = Driving[CarKey(car)] == "friend" or key == inside -- v0.12.0: or his car has no number for a moment
-      if not on and mine and not Silent[key] then Silent[key] = true; car:SetShouldSyncWithServer(false)
-      elseif on and Silent[key] then
-        Silent[key] = nil; car:SetShouldSyncWithServer(true)
-        if not mine then car:OnRep_RestState() end -- he has got out meanwhile: back to where it stands at the host
-      end
+  local function Talk(car, mine)
+    local key = car:GetAddress()
+    if not on and mine and not Silent[key] then Silent[key] = true; car:SetShouldSyncWithServer(false)
+    elseif on and Silent[key] then
+      Silent[key] = nil; car:SetShouldSyncWithServer(true)
+      if not mine then car:OnRep_RestState() end -- he has got out meanwhile: back to where it stands at the host
     end
+  end
+  for _, car in ipairs(FindAllOf("Vehicle_DemoBase_C") or {}) do
+    if car:IsValid() then Talk(car, Driving[CarKey(car)] == "friend" or car:GetAddress() == inside) end -- v0.12.0: or his car has no number for a moment
+  end
+  for _, trailer in ipairs(FindAllOf("Vehicle_Demo_TrailerBase_C") or {}) do -- v0.17.0
+    if trailer:IsValid() then Talk(trailer, M.FriendTows(trailer) and M.TrailerNet(trailer)) end
   end
 end
 
@@ -273,13 +345,51 @@ local function Towed(car) -- not MyTrailer, that may still name one taken off
   return on and on:IsValid() and on:GetOwner() or nil
 end
 M.Towed = Towed
-function M.FriendTows(trailer)
+local function Tows(by, trailer)
   for key, who in pairs(Driving) do
-    local car = who == "friend" and CarByKey(key)
+    local car = who == by and CarByKey(key)
     local towed = car and Towed(car)
     if towed and towed:GetAddress() == trailer:GetAddress() then return true end
   end
   return false
+end
+function M.FriendTows(trailer) return Tows("friend", trailer) end
+-- v0.17.0: the plugin put only the copy of the car where it belongs, the trailer hung on the hook with a place of its own from the engine. The faster, the further apart:
+-- at 70 km/h it lay on its side, then the hook threw both into the air (run265). The trailer is a vehicle of the plugin like the car, so now it is told in the same way and just as late.
+local pulled = nil -- friend: the trailer on the car in which he sits at the wheel
+local Hauler = {} -- host: this very trailer -> true while the friend's PC moves it
+local function Give(vehicle, pc) -- server: whose PC moves it
+  vehicle.PlayerState = pc and pc.PlayerState or nil
+  vehicle:SetOwner(pc or LocalPC())
+  pcall(function() vehicle:Multicast_ChangedOwner() end)
+end
+local function Roll(trailer) -- the engine makes only the body of the friend's copy fall, the wheels stood still and dragged along the ground
+  if #trailer.Wheels > 0 and not trailer.Wheels[1].WheelMesh:IsSimulatingPhysics(FName("None")) then trailer:SetPhysics(true) end
+end
+local function OnBody(trailer) -- it hangs on a car that is a body by now. While the world loads the friend's copy of the car is not: the trailer alone crept half a metre into it, and when he sat down both were thrown about for 8 s (run274c)
+  for _, car in pairs(M.CarsByKey()) do
+    local towed = Towed(car)
+    if towed and towed:GetAddress() == trailer:GetAddress() then return car.VehicleMesh:IsSimulatingPhysics(FName("None")) end
+  end
+  return false
+end
+function M.TrailerNet(trailer) -- true: the plugin tells where it is, not the engine
+  if cfg.TrailerSync == false or cfg.FriendTrailer == false or cfg.CarSync ~= "plugin" then return false end
+  local his = M.FriendTows(trailer)
+  if not trailer.ReplicateMovement then
+    trailer.ReplicateMovement, trailer.SyncLocation, trailer.SyncRotation = true, true, true
+    pcall(function() trailer:SetShouldSyncWithServer(true) end)
+    P("seats: plugin sync on " .. trailer:GetFName():ToString())
+  end
+  if NetRole() == "server" then
+    local id = trailer:GetFullName()
+    if (Hauler[id] or false) ~= his then Hauler[id] = his; Give(trailer, his and RemotePCs()[1] or nil) end
+  else
+    if OnBody(trailer) then Roll(trailer) end
+    local has = trailer.Controller -- the plugin sends from the PC that controls it
+    if (has and has:IsValid() or false) ~= his then trailer.Controller = his and LocalPC() or nil end
+  end
+  return true
 end
 -- The game notes the trailer in the car only on the PC that hitched it, and with it fastens the cargo. At the friend the cargo stood in the air and stopped the trailer.
 function M.NewTrailer(car) -- client: true when he did not know this one
@@ -291,50 +401,81 @@ function M.NewTrailer(car) -- client: true when he did not know this one
 end
 -- After a silence the friend's car stands somewhere else at the host. The plugin drags the host's copy there by force, and with a trailer on the hook
 -- the two threw each other about for half a minute. So both are put there at once, again if they do not stay.
-local STATE = "/Script/VehicleSystemPlugin.VehicleSystemBase:Server_Receive"
+-- v0.17.0: the same at the friend, his copy of the trailer is moved by the net as well.
+local PLUGIN = "/Script/VehicleSystemPlugin.VehicleSystemBase:"
+local STATES = { Server_ReceiveNetState = "server", Server_ReceiveRestState = "server", Client_ReceiveNetState = "client", OnRep_RestState = "client" } -- who hears by it of the other one's car
 local statesHooked, putting = false, false
-local Said = {} -- host: car -> where the friend's PC has it: to, turn, rest = it stands, new = said since the last look, far = for how many looks it is not there
-local function HookStates()
-  if statesHooked or cfg.FriendTrailer == false or not StaticFindObject(STATE .. "NetState"):IsValid() then return end
-  statesHooked = true
-  for _, name in ipairs({ "NetState", "RestState" }) do
-    RegisterHook(STATE .. name, function(self, state) Safe("seats.state", function()
-      local s = state:get()
-      if NetRole() ~= "server" or s.Timestamp == 0 then return end -- 0: empty, "it stands no more"
-      local id, p, r = self:get():GetAddress(), s.Position, s.Rotation
-      Said[id] = { to = V(p.X, p.Y, p.Z), turn = { Pitch = r.Pitch, Yaw = r.Yaw, Roll = r.Roll }, rest = name == "RestState", new = true, far = Said[id] and Said[id].far or 0 }
-    end) end)
-  end
+local Said = {} -- car -> where the other one's PC has it: to, turn, v = its speed, rest = it stands, new = said since the last look, far = for how many looks it is not there, wait = not again before
+local function Push(body, v) -- v0.17.0: put somewhere on the way they stood still, the net tore them on: that was the next flight
+  local none = FName("None")
+  body.VehicleMesh:SetPhysicsLinearVelocity(v, false, none)
+  for i = 1, #body.Wheels do body.Wheels[i].WheelMesh:SetPhysicsLinearVelocity(v, false, none) end
+end
+function M.Gap(car) -- from the coupling of its trailer to the hook
+  local hook = car.Vehicle_Hitch
+  if not hook.TrailerHitch:IsValid() then return V(0, 0, 0) end -- the map is being unloaded, it has come off (run274e)
+  return sub(hook:K2_GetComponentLocation(), hook.TrailerHitch:K2_GetComponentLocation())
+end
+function M.OnHook(car, trailer, turn) -- its coupling, not its middle
+  trailer:TeleportVehicle(trailer:K2_GetActorLocation(), turn)
+  local gap, at = M.Gap(car), trailer:K2_GetActorLocation()
+  trailer:TeleportVehicle(V(at.X + gap.X, at.Y + gap.Y, at.Z + gap.Z), turn)
 end
 local function PutTogether(car, trailer, said)
   putting = true
   After(100, function() -- TeleportVehicle leaves a car without physics. Ordered first: an error below must not leave it so
     putting = false
-    Safe("seats.apart", function() for _, body in ipairs({ car, trailer }) do if Alive(body) then body:SetPhysics(true) end end end)
+    local bodies = { car, trailer }
+    Safe("seats.apart", function() for _, body in ipairs(bodies) do if Alive(body) then body:SetPhysics(true) end end end)
+    if said.v and cfg.TrailerSync ~= false then Safe("seats.push", function() for _, body in ipairs(bodies) do if Alive(body) then Push(body, said.v) end end end) end
   end)
   car:TeleportVehicle(said.to, said.turn)
-  if not trailer then return end
-  trailer:TeleportVehicle(trailer:K2_GetActorLocation(), said.turn)
-  local hook, at = car.Vehicle_Hitch, trailer:K2_GetActorLocation()
-  local gap = sub(hook:K2_GetComponentLocation(), hook.TrailerHitch:K2_GetComponentLocation())
-  trailer:TeleportVehicle(V(at.X + gap.X, at.Y + gap.Y, at.Z + gap.Z), said.turn)
+  if trailer then M.OnHook(car, trailer, said.turn) end
 end
 M.Put = PutTogether
+local function Late(body, said) -- how far from where the other one's PC has it, and how far is usual
+  local d = sub(body:K2_GetActorLocation(), said.to)
+  return math.sqrt(dot(d, d)) / 100, 6 + (cfg.TrailerSync ~= false and 0.6 * math.sqrt(dot(said.v, said.v)) / 100 or 0) -- on the way the copy is always behind, 8 to 11 m at 100 km/h: with 6 m for every speed they were put anew four times a second (first real game, 29.12.2026)
+end
+local function Together(car, who)
+  local said = Said[car:GetAddress()]
+  local trailer = said and not putting and (who == "friend") == (NetRole() == "server") and Towed(car)
+  if trailer and car.SyncLocation ~= false then -- false: it touches the car of this PC, contact.lua gives it back where there is room
+    local d, late = Late(car, said)
+    said.far = (said.rest and d > 1 or said.new and d > late and os.time() >= said.wait) and said.far + 1 or 0
+    said.new = false
+    if said.far > 3 or said.far > 0 and d > late then
+      P(string.format("seats: %s and its trailer were %.0f m away from where the %s has them", CarKey(car), d, who))
+      said.far, said.wait = 0, cfg.TrailerSync ~= false and os.time() + 3 or 0 -- on the way: 2 s at least for the plugin to go on from there
+      PutTogether(car, trailer, said)
+    end
+  end
+end
 local function TowTick()
   for key, who in pairs(Driving) do
-    local car = who == "friend" and not putting and CarByKey(key)
-    local said = car and Said[car:GetAddress()]
-    local trailer = said and Towed(car)
-    if trailer and car.SyncLocation ~= false then -- false: it touches the host's car, contact.lua gives it back where there is room
-      local d = sub(car:K2_GetActorLocation(), said.to); d = math.sqrt(dot(d, d)) / 100
-      said.far = (said.rest and d > 1 or said.new and d > 6) and said.far + 1 or 0 -- on the way the copy is always some metres behind
-      said.new = false
-      if said.far > 3 or said.far > 0 and d > 6 then
-        P(string.format("seats: %s and its trailer were %.0f m away from where the friend has them", key, d))
-        said.far = 0
-        PutTogether(car, trailer, said)
+    local car = CarByKey(key)
+    if car then Together(car, who) end
+  end
+end
+local function HookStates()
+  if statesHooked or cfg.FriendTrailer == false or not StaticFindObject(PLUGIN .. "Server_ReceiveNetState"):IsValid() then return end
+  statesHooked = true
+  for name, role in pairs(STATES) do
+    Safe("seats.states", RegisterHook, PLUGIN .. name, function(self, state) Safe("seats.state", function()
+      if NetRole() ~= role or role == "client" and cfg.TrailerSync == false then return end
+      local s = state and state:get() or self:get().RestState
+      if s.Timestamp == 0 then return end -- 0: empty, "it stands no more"
+      local car = self:get()
+      local id, p, r, rest = car:GetAddress(), s.Position, s.Rotation, name:find("RestState") ~= nil
+      local v, was = not rest and s.Velocity or V(0, 0, 0), Said[id] or { far = 0, wait = 0 }
+      Said[id] = { to = V(p.X, p.Y, p.Z), turn = { Pitch = r.Pitch, Yaw = r.Yaw, Roll = r.Roll }, v = V(v.X, v.Y, v.Z), rest = rest, new = true, far = was.far, wait = was.wait }
+      local who = Towed(car) and Driving[CarKey(car)] -- a trailer must not get a number
+      if who then Together(car, who) -- before the plugin has it: it drags both there within 0.3 s, and the hook tears
+      elseif state and Tows(role == "server" and "friend" or "host", car) then -- the trailer's own word, it may come before the one about its car (run273)
+        local d, late = Late(car, Said[id])
+        if d > late then s.Timestamp = 0 end -- the plugin leaves it out, the car will bring it along
       end
-    end
+    end) end)
   end
 end
 -- friend: asks for the numbers until every copy that he has here has one; a car that was far away comes back as a new copy
@@ -401,9 +542,7 @@ end
 -- Server: whose PC simulates the car (nil = the host's one). The plugin asks for the pawn's PlayerState.
 -- Not Possess: UE4 destroys the pawn of a player who disconnects, that would be the host's car.
 local function GiveCar(car, pc)
-  car.PlayerState = pc and pc.PlayerState or nil
-  car:SetOwner(pc or LocalPC())
-  pcall(function() car:Multicast_ChangedOwner() end)
+  Give(car, pc)
   if cfg.FriendTrailer ~= false then Safe("seats.trailers", FixTrailers) end
 end
 
@@ -483,7 +622,7 @@ local Poured = {} -- client: car -> the host's last word about the fuel; more th
 local Word = {} -- client: part -> the host's last word about its condition
 local Agreed = {} -- colour and lights of a car both PCs know; another value means that somebody here has changed it
 local AskAgain -- set below, with the parts
-function M.Forget() Driving, myCar, Seated, SeatedRemote, swapping, Poured, Word, Agreed, Silent, Said, Keys, Holder, Many = {}, nil, nil, {}, false, {}, {}, {}, {}, {}, {}, {}, {}; AskAgain() end
+function M.Forget() outside = nil; Driving, myCar, Seated, SeatedRemote, swapping, Poured, Word, Agreed, Silent, Said, Keys, Holder, Many, Hauler, pulled = {}, nil, nil, {}, false, {}, {}, {}, {}, {}, {}, {}, {}, {}, nil; AskAgain() end
 local function CheckWorld()
   local pc = LocalPC()
   if NetRole() == "standalone" or (pc and pc:GetFullName() ~= world) then
@@ -511,7 +650,7 @@ local function DriveTick()
       end
     end
   end
-  if role == "server" then TowTick() end
+  TowTick()
   local hero = LocalHero()
   local car = hero and hero.ImInCar
   if not (car and car:IsValid()) then car = nil end
@@ -524,10 +663,11 @@ local function DriveTick()
   elseif car and role == "client" and Driving[CarKey(car)] == "friend" and not (car.Controller and car.Controller:IsValid()) then
     TakeControl(car) -- the host sat down on the driver's seat for a moment, the engine took the car away from the friend
   end
-  local trailer = car and role == "client" and Towed(car)
-  if trailer and #trailer.Wheels > 0 and not trailer.Wheels[1].WheelMesh:IsSimulatingPhysics(FName("None")) then
-    trailer:SetPhysics(true) -- the engine makes only the body of his copy fall, the wheels stood still and dragged along the ground
-  end
+  if role ~= "client" then return end
+  local trailer = car and Towed(car) or nil
+  if pulled and pulled:IsValid() and not (trailer and trailer:GetAddress() == pulled:GetAddress()) then M.TrailerNet(pulled) end -- off the hook, or he has got out
+  pulled = trailer
+  if trailer and not M.TrailerNet(trailer) then Roll(trailer) end
 end
 
 -- ---------- engine and fuel (v0.5.4) ----------
@@ -1082,7 +1222,10 @@ function M.Init(api)
   GameLoop(3000, function()
     if NetRole() ~= "standalone" then Safe("seats.cars", M.ConfigureCars) end
   end)
-  if cfg.PassengerView ~= false then GameLoop(16, function() if Seated then Safe("seats.view", PassengerView) end end) end
+  if cfg.PassengerView ~= false then GameLoop(16, function()
+    if Seated then Safe("seats.view", PassengerView) end
+    if Seated or outside then viewOutside.Run() end
+  end) end
   GameLoop(250, function() Safe("seats.drive", DriveTick) end)
   GameLoop(500, function() Safe("seats.caps", CapTick); Safe("seats.lean", LeanTick) end)
   local second = false

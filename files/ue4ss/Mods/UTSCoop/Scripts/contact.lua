@@ -4,16 +4,21 @@
 local M = {}
 local api, Seats
 local Near = {} -- the cars of this PC and a copy of the other one's, close enough to look at every 50 ms
-local Held = {} -- copies left to the physics: address -> pair, seen = when they last touched, to and turn = where the other PC has it, far = for how long it is somewhere else there
+local Held = {} -- copies left to the physics: address -> pair, bodies = the copy and its trailer, seen = when they last touched, to and turn = where the other PC has it, far = for how long it is somewhere else there
 local Gone = {} -- copies that had to follow one who has long driven off: address -> not held again before
 local now = 0 -- counts Tick, 20 a second
+local conn = nil -- friend: his connection to the host
+local line, looked, quiet = {}, math.huge, 0 -- friend: the time of the last packet and since when it is that; when we looked; till when no word is taken
+local His, half = {}, 0 -- the copies of the other one's car and trailer by address; half a ping in seconds
 
 local function Alive(car) return car:IsValid() and not car.bActorIsBeingDestroyed end
 local function Copy(car, role)
   role = role or api.NetRole()
   return role ~= "standalone" and (Seats.Driver(car) == "friend") == (role == "server")
 end
-local function Follow(car, on) car.SyncLocation, car.SyncRotation = on, on end
+local function Follow(h, on) -- v0.17.0: its trailer too, the net moves that one as well
+  for _, body in ipairs(h.bodies) do if Alive(body) then body.SyncLocation, body.SyncRotation = on, on end end
+end
 local function Flat(a, b) return math.sqrt((a.X - b.X) ^ 2 + (a.Y - b.Y) ^ 2) end
 
 local function Gap(a, b, x, y, cm) -- cm from wall to wall, with b x and y further on: to the nearest point, from there back, and so on. Three looks took 15 of 80 slanting pairs for apart, sixteen take 1
@@ -40,10 +45,19 @@ local function Closer(pair, cm, x, y)
 end
 
 local function Look()
-  Near = {}
+  Near, His = {}, {}
   local role, cars, copies = api.NetRole(), {}, {}
   if role == "standalone" then return end
   for _, car in pairs(Seats.CarsByKey()) do table.insert(Copy(car, role) and copies or cars, car) end
+  local pc = role == "client" and api.LocalPC() or api.RemotePCs()[1]
+  conn = role == "client" and pc and pc.NetConnection or nil
+  local his = pc and pc.PlayerState
+  half = his and his:IsValid() and math.min(0.35, (his.Ping or 0) * 0.002) or 0 -- the game counts it in steps of 4 ms
+  for _, copy in ipairs(copies) do
+    local trailer = Seats.Towed(copy)
+    His[copy:GetAddress()] = true
+    if trailer then His[trailer:GetAddress()] = true end
+  end
   for _, own in ipairs(cars) do
     for _, copy in ipairs(copies) do
       if Flat(own:K2_GetActorLocation(), copy:K2_GetActorLocation()) < 4000 then
@@ -67,6 +81,33 @@ local function InTheWay(own, from, to) -- would the net drag it through the car 
   return Flat(p, { X = from.X + x * part, Y = from.Y + y * part }) < 300
 end
 
+-- v0.17.0: the net shows the other one's car half a ping and NetTimeBehind late, 0.3 s: 8 to 11 m at 100 km/h, and each saw himself in front (first real game, 29.12.2026).
+-- So the plugin is told the place where the car will be by then. Standing still nothing changes; when braking hard it is 0.4 m off for a moment
+local function Ahead(car, s)
+  if not His[car:GetAddress()] then return end -- the host's own cars pass here too
+  local t, p, r, v = car.NetTimeBehind + half, s.Position, s.Rotation, s.Velocity
+  local yaw, pitch = math.rad(r.Yaw), (r.Pitch + 180) % 360 - 180
+  local road = (v.X * math.cos(yaw) + v.Y * math.sin(yaw)) * t * math.tan(math.rad(math.max(-30, math.min(30, pitch)))) -- how much the road goes up till then
+  p.X, p.Y, p.Z = p.X + v.X * t, p.Y + v.Y * t, p.Z + math.max(road - 50, math.min(road + 50, v.Z * t)) -- in a fall it would be told a place under the ground
+  r.Yaw = r.Yaw + s.AngularVelocity.Z * t
+end
+
+-- v0.17.0: words that the host's engine held back during a silence come first when the line is back, up to 1.5 s old. The plugin counts the time from the first one: the copy stayed
+-- that late for good, or only its trailer did, and the hook threw both into the air (run270). The new ones come at the same moment, so what comes in the first 0.15 s is not taken.
+-- Only the line itself can tell: about a car that stands nothing is said, and one that drove off with words left out went without the net from then on (B-94).
+local function Listen()
+  local now = os.clock()
+  local last = conn and conn:IsValid() and conn.LastReceiveTime
+  looked = now
+  if not last or last ~= line.last then line = { last = last, at = now }
+  elseif now - line.at > 0.4 then quiet = now + 0.25 end -- 0.1 s until the next look
+end
+local function Old()
+  local now = os.clock()
+  if now - looked > 0.5 then quiet = now + 0.15 end -- this PC itself stood still, what it missed comes at once
+  return now < quiet
+end
+
 local function Told(h, state)
   local p, r = state.Position, state.Rotation
   h.to, h.turn = { X = p.X, Y = p.Y, Z = p.Z }, { Pitch = r.Pitch, Yaw = r.Yaw, Roll = r.Roll }
@@ -83,7 +124,7 @@ local function GiveBack(id, h)
     if h.far > 20 then Gone[id] = now + 20 end
     if Alive(h.pair.own[1]) and InTheWay(h.pair.own[1], from, h.to) then Seats.Put(car, h.pair.copy[2], h) end
   end
-  Follow(car, true)
+  Follow(h, true)
   Held[id] = nil
 end
 
@@ -120,22 +161,30 @@ local function Tick()
     local id = car:GetAddress()
     if Alive(pair.own[1]) and Alive(car) and now > (Gone[id] or 0) and Touching(pair) then
       if not Held[id] then
-        Held[id] = { far = 0 }
-        Follow(car, false)
+        Held[id] = { far = 0, bodies = { car, pair.copy[2] } }
+        Follow(Held[id], false)
       end
       Held[id].pair, Held[id].seen = pair, now
     end
   end
   for id, h in pairs(Held) do
     api.Safe("contact.calm", Calm, h)
-    if Alive(h.pair.copy[1]) then GiveBack(id, h) else Held[id] = nil end
+    if Alive(h.pair.copy[1]) then GiveBack(id, h) else Follow(h, true); Held[id] = nil end
   end
 end
 
-function M.Forget() Near, Held, Gone = {}, {}, {} end -- the cars of the old world must not be touched after it is gone
+function M.Forget() Near, Held, Gone, His, conn, line = {}, {}, {}, {}, nil, {} end -- the cars of the old world must not be touched after it is gone
 function M.Init(a)
   api, Seats = a, require("seats")
-  api.Safe("contact.hook", RegisterHook, "/Script/VehicleSystemPlugin.VehicleSystemBase:Client_ReceiveNetState", function(self, state)
+  local NET, order = "/Script/VehicleSystemPlugin.VehicleSystemBase:", api.cfg.SameOrder ~= false
+  api.Safe("contact.hook", RegisterHook, NET .. "Client_ReceiveNetState", function(self, state)
+    local old = false
+    api.Safe("contact.old", function()
+      old = api.NetRole() == "client" and Old()
+      if old then state:get().Timestamp = 0 end -- 0: empty
+    end)
+    if old then return end
+    if order and api.NetRole() == "client" then api.Safe("contact.ahead", function() Ahead(self:get(), state:get()) end) end
     if next(Held) then
       api.Safe("contact.told", function()
         local h, s = Held[self:get():GetAddress()], state:get()
@@ -143,7 +192,13 @@ function M.Init(a)
       end)
     end
   end)
+  if order then
+    api.Safe("contact.hook", RegisterHook, NET .. "Server_ReceiveNetState", function(self, state)
+      if api.NetRole() == "server" then api.Safe("contact.ahead", function() Ahead(self:get(), state:get()) end) end
+    end)
+  end
   api.GameLoop(500, function() api.Safe("contact.look", Look) end)
+  api.GameLoop(100, function() api.Safe("contact.listen", Listen) end)
   api.GameLoop(50, function() if #Near > 0 or next(Held) then api.Safe("contact.tick", Tick) end end)
 end
 return M

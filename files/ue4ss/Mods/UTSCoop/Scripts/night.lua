@@ -6,7 +6,7 @@
 local M = {}
 local parts = require("parts")
 local api, file, own, host -- own: { light, sky, lamps } of this player; host: those of the host
-local night, sky, lamps    -- the parts
+local night, sky, lamps, glare -- the parts
 local gain = 1             -- how much more light the camera takes in at full night
 local CLEAR_LIGHT = 0.391  -- how bright a clear night of the game is: SkyLight x OverallColor
 local CLEAR_SKY = 0.657    -- its painted sky: NightColor x OverallColor of the material
@@ -168,6 +168,45 @@ local function Expose(thing, all, more)
   s.AutoExposureBias = k.bias + more
   k.set = k.bias + more
 end
+-- v0.17.0: the halo of the moon and of a lamp, and the reflections inside the lens, grow with the light that the camera takes in: three times as strong they blinded both (first real game, B-89).
+-- They stay as strong as in the game; what a lamp lights is as bright as NightLamps says.
+local GLARE = { BloomIntensity = "r.DefaultFeature.Bloom", LensFlareIntensity = "r.DefaultFeature.LensFlare" }
+local glares = {} -- full name of the thing and the field -> its own { value, override }, set = what it has now
+local function Dim(thing, all, times)
+  local s = parts.Object(thing, "Settings")
+  for field, variable in pairs(GLARE) do
+    local flag, id = "bOverride_" .. field, thing:GetFullName() .. " " .. field
+    parts.Number(s, field, 0, 1000)
+    parts.Need(type(s[flag]) == "boolean", flag)
+    local k = glares[id]
+    if not (k and Near(s[field], k.set)) then k = { value = s[field], override = s[flag], set = s[field] }; glares[id] = k end
+    if all or k.override then
+      local own = k.value
+      if times ~= 1 and not k.override and StaticFindObject("/Script/Engine.Default__KismetSystemLibrary"):GetConsoleVariableIntValue(variable) == 0 then own = 0 end -- the game does without it
+      local v = own * times
+      if not Near(k.set, v) or s[flag] ~= (times ~= 1 or k.override) then s[flag] = times ~= 1 or k.override; s[field] = v; k.set = v end
+    end
+  end
+end
+local function GlareWork()
+  local w = Weather()
+  if not w then return end
+  local times = 2 ^ -added
+  Dim(parts.Object(w, "PostProcess"), true, times)
+  for _, v in ipairs(FindAllOf("PostProcessVolume") or {}) do if v:IsValid() then Dim(v, false, times) end end
+end
+local function GlareBack()
+  local list = FindAllOf("PostProcessVolume") or {}
+  local w = FindFirstOf("BP_StylizedWeather_C")
+  if w and w:IsValid() then list[#list + 1] = w.PostProcess end
+  for _, thing in ipairs(list) do pcall(function()
+    for field in pairs(GLARE) do
+      local k = glares[thing:GetFullName() .. " " .. field]
+      if k then thing.Settings[field], thing.Settings["bOverride_" .. field] = k.value, k.override end
+    end
+  end) end
+  glares = {}
+end
 local function LampsWork()
   local w = Weather()
   if not w then return end
@@ -185,6 +224,7 @@ local function LampsWork()
   for _, v in ipairs(FindAllOf("PostProcessVolume") or {}) do if v:IsValid() then Expose(v, false, more) end end
   done.lamps = all
   if more ~= added or land ~= shade then added, shade = more, land; lights.Dim() end
+  glare.Run()
 end
 function M.Dark() -- v0.15.1: 0 by day, 1 at night; 0 as well when the hour is not known, the parts above say so in the log
   local rate = world and world:IsValid() and world.TimeRateFromLocal
@@ -201,7 +241,7 @@ local function LampsBack()
     if k then s.AutoExposureBias, s.bOverride_AutoExposureBias = k.bias, k.override end
   end) end
   cameras, added, shade = {}, 0, 1
-  lights.Dim()
+  lights.Dim(); GlareBack()
 end
 
 -- ---------- what the players say ----------
@@ -234,6 +274,7 @@ function M.Init(a)
   night = parts.New("night", NightWork, function() GiveBack("night") end)
   sky = parts.New("sky", SkyWork, function() GiveBack("sky") end)
   lamps = parts.New("lamps", LampsWork, LampsBack)
+  glare = parts.New("glare", GlareWork, GlareBack)
   local function Once() lamps.Run(); night.Run(); sky.Run() end -- 0.4 ms
   function M.Look()
     Once()

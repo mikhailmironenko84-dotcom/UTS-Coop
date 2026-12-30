@@ -1,10 +1,11 @@
 -- lights.lua: v0.13.0. The headlights of the game shine 20 to 25 m, that is 1.4 s at 60 km/h. Every lamp with "Headlight" in its name, on
 -- a car or on a part, reaches HeadlightReach times as far, from its own value; as bright as before at the car.
 -- At night the camera takes in more light (B-72): headlights three times as strong would burn the walls white, they give as much less, with any reach.
+-- v0.17.0: with (1 - d2/r2)^5 a reach of three times is also 3.7 times as bright at 20 m, a white car there was one white spot (first real game, B-89). So at night they begin weaker: HeadlightNear.
 local M = {}
 local parts = require("parts")
 local LIMIT, SMALL = "r.MinScreenRadiusForLights", 0.03 -- the game's 0.89 makes the engine leave out a big lamp altogether; 0.03 is the engine's own value and costs nothing (8.1 against 8.5 ms)
-local api, reach, limit, part
+local api, reach, near, limit, part
 local FIELDS = { "AttenuationRadius", "VolumetricScatteringIntensity", "Intensity" }
 local HIGH = { 1e6, 1e6, 1e9 }
 local lamps = {} -- address -> { lamp, own = its own three values, set = those it has now }; the lamps of the last round
@@ -19,9 +20,10 @@ local function Headlights()
   return out, all ~= nil
 end
 local function Put()
-  local more, shade = require("night").More()
+  local night = require("night")
+  local more, shade = night.More()
   -- the air: a longer beam makes the fog glow, and in front of a dark land the haze hides the road (B-77)
-  local times = { reach, shade / reach, 1 / 2 ^ more }
+  local times = { reach, shade / reach, (1 - (1 - near) * night.Dark()) / 2 ^ more }
   for _, k in pairs(lamps) do
     if k.lamp and k.lamp:IsValid() then
       for i, f in ipairs(FIELDS) do
@@ -63,6 +65,8 @@ function M.Dim() if part then part.Run(Put) end end -- night.lua calls it whenev
 function M.Init(a)
   api, reach = a, a.cfg.HeadlightReach == false and 1 or tonumber(a.cfg.HeadlightReach) or 3
   if reach < 1 or reach > 10 then reach = 3 end
+  near = tonumber(a.cfg.HeadlightNear) or 0.5
+  if reach == 1 or near < 0.1 or near > 1 then near = reach == 1 and 1 or 0.5 end -- with the reach of the game all is as in the game
   part = parts.New("headlights", Work, Back)
   api.GameLoop(2000, part.Run)
 end

@@ -108,6 +108,8 @@ local Pos = require("pose")
 local SPACE = 1            -- EBoneSpaces::ComponentSpace
 local seat = nil           -- where the other player sits or lies: { kind, x, y, z, yaw, floor }. S = seat, B = bed, L = sleeps on the ground
 local view = nil           -- where he looks while he sits: { pitch, yaw against the car or the seat }
+local Acts = {}            -- the gestures, see M.Act
+local looked, wait = nil, 0 -- what the other one knows of the own view; ticks until the next word about it
 local BED_FORWARD, BED_UP = 75, 61 -- from the arrow of a bed to the hip of the one who lies there
 local function Follow(fig, parts, leader) for _, n in ipairs(parts) do fig[n]:SetMasterPoseComponent(leader, true) end end
 local function OwnBones(fig)
@@ -147,6 +149,25 @@ local function Sit(fig, car, aside)
   fig:SetInCar(true)
   Walking[fig:GetFullName()] = { from = fig.skBase, body = body, car = car, lap = aside ~= 0 }
 end
+function M.Own(at) -- v0.18.0: the own figure, for a player who looks from outside. at: the car in which it sits beside the driver, true: on its feet (v0.19.0), nil: hidden, as the game had it
+  local me = LocalHero()
+  local fig = me and me.refHeroChar
+  if not (fig and fig:IsValid()) then return end
+  if at then
+    if at == true then Walk(me, fig) else Sit(fig, at, OtherSeat(at)) end
+    Walking[fig:GetFullName()].own = true
+  else
+    Walking[fig:GetFullName()] = nil
+    Follow(fig, { "skBase", "skHead" }, nil); Follow(fig, BODY, fig.skBase); Follow(fig, FACE, fig.skHead)
+    local wheel = me.ImInCar and me.ImInCar:IsValid() or false -- he has moved over to it: the game needs the figure there, and there it hangs already
+    if not wheel then fig:K2_AttachToComponent(me.childCharacter, FName("None"), 2, 2, 2, false) end
+    fig:K2_SetActorRelativeLocation({ X = 0, Y = 0, Z = 0 }, false, {}, true) -- attached to the same place again, the engine leaves it aside
+    fig:SetInCar(wheel)
+  end
+  fig:SetActorHiddenInGame(not at)
+end
+function M.Act(own, act) Acts[own] = act end -- gestures.lua: what the own figure (true) or the other one (false) does with its arms or all of itself
+function M.Asleep() return asleep end
 local function Around(degrees) return (degrees + 180) % 360 - 180 end
 local function Pitch(hero) return Around(hero.RemoteViewPitch * 360 / 255) end -- the engine sends it to everybody
 local function Seated(it, back, at) -- his seat -> what pose.lua wants to know. back: turn into the space of the figure, at: where that is
@@ -167,9 +188,9 @@ local function Bones()
       -- v0.11.5: a road or another biome is made on the way, under another name on each PC. While the host stands on such ground the engine here does not
       -- count his steps and never puts on the mode from the line: he got out of the car or landed and went on falling. So it is put on here.
       local move = it.hero and it.hero.CharacterMovement
-      if move and NetRole() == "client" and it.hero.ReplicatedMovementMode == 1 and move.MovementMode ~= 1 then move:SetMovementMode(1, 0) end
+      if move and not it.own and NetRole() == "client" and it.hero.ReplicatedMovementMode == 1 and move.MovementMode ~= 1 then move:SetMovementMode(1, 0) end
       local hip, o
-      if it.hero and seat then hip, o = Seated(it, back, at) end
+      if it.hero and seat and not it.own then hip, o = Seated(it, back, at) end
       if not o then
         for i, b in ipairs(Pos.BONES) do
           local q = from:GetSocketQuaternion(FName(b[1]))
@@ -177,15 +198,24 @@ local function Bones()
         end
         local l = from:GetSocketLocation(FName(Pos.BONES[1][1]))
         hip = Pos.rot(back, { l.X - at.X, l.Y - at.Y, l.Z - at.Z })
-        if it.car then o = { kind = "car", lap = it.lap, pitch = view and view[1], yaw = view and view[2] }
+        if it.car then
+          local at = view
+          if it.own then at = looked end
+          o = { kind = "car", lap = it.lap, pitch = at and at[1], yaw = at and at[2] }
         else
           local sunk = math.max(0, 88 - it.hero.CapsuleComponent:GetUnscaledCapsuleHalfHeight()) -- standing 88, crouching 45
           it.crouch = it.crouch + math.max(-0.15, math.min(0.15, sunk / 43 - it.crouch))
           o = { kind = "walk", crouch = it.crouch, lift = sunk, pitch = Pitch(it.hero) }
         end
       end
-      local q, place = Pos.Make(src, hip, o)
-      if it.kind ~= o.kind then it.was, it.since, it.kind = it.kind and { it.q, it.place }, 0, o.kind end -- from one pose into the other in a third of a second
+      local act, kind = Acts[it.own or false], o.kind
+      if act and kind ~= "lie" then
+        o.act = { act.n, os.clock() - act.since, act.side }
+        kind = kind .. act.n .. (act.yaw and " outside" or "")
+        if act.yaw and it.hero then o.turn, o.pitch = Around(act.yaw - 90 - from:K2_GetComponentRotation().Yaw), 0 end -- his mouse only goes around him
+      end
+      local q, place, fingers = Pos.Make(src, hip, o)
+      if it.kind ~= kind then it.was, it.since, it.kind = it.kind and { it.q, it.place }, 0, kind end -- from one pose into the other in a third of a second
       if it.was then
         it.since = it.since + 0.1
         if it.since >= 1 then it.was = nil else q, place = Pos.Between(q, place, it.was[1], it.was[2], it.since) end
@@ -199,6 +229,9 @@ local function Bones()
         body:SetBoneRotationByName(name, Pos.Rotator(q[i]), SPACE)
         if i == 1 then body:SetBoneLocationByName(name, { X = place[1], Y = place[2], Z = place[3] }, SPACE) end
       end
+      for _, f in ipairs(it.fingers or {}) do body:ResetBoneTransformByName(FName(f[1])) end
+      for _, f in ipairs(fingers or {}) do body:SetBoneRotationByName(FName(f[1]), Pos.Rotator(f[2]), SPACE) end
+      it.fingers = fingers
     end
   end
 end
@@ -245,7 +278,6 @@ end
 -- v0.9.2: running, crouching and sitting down change the hero only on the PC of the player. The host would go on with his own numbers and pull the friend back.
 -- v0.10.1: the friend is told the height of the host: his game pushed a crouching host out of the ground, and he hung in the air.
 -- v0.11.0: with the kind of the seat, how it is turned and how high the ground is; a player who sleeps where he stands lies on the ground.
-local looked, wait = nil, 0 -- what the other one knows of the own view; ticks until the next word about it
 local function Look(me) -- where the own player looks while he sits. On foot the engine tells it by itself
   local car = me.ImInCar
   if not (car and car:IsValid()) then car = me:GetAttachParentActor() end
@@ -308,7 +340,7 @@ local function OnView(rest)
   if pitch then view = { tonumber(pitch), tonumber(yaw) } end
 end
 
-function M.Forget() Pose, Dress, Walking, told, gait, stood, seat, view, looked, Shops, Traders = {}, {}, {}, nil, nil, nil, nil, nil, nil, {}, {} end -- in the next world the figures may have the same names
+function M.Forget() Acts = {}; Pose, Dress, Walking, told, gait, stood, seat, view, looked, Shops, Traders = {}, {}, {}, nil, nil, nil, nil, nil, nil, {}, {} end -- in the next world the figures may have the same names
 function M.Init(api)
   P, Safe, Send, NetRole, LocalPC, LocalHero, Placed, Driver, OtherSeat, OtherHero, cfg = api.P, api.Safe, api.Send, api.NetRole, api.LocalPC, api.LocalHero, api.Placed, api.Driver, api.OtherSeat, api.OtherHero, api.cfg
   api.On("LOOK", function(look)

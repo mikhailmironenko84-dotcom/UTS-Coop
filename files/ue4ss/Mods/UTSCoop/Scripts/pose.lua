@@ -158,10 +158,118 @@ local function Lie(q, hip, breath) -- on his back, the head behind him. Laid out
   for i = 1, N do q[i] = mul(over, q[i]) end
 end
 
+-- ---------- gestures (v0.19.0) ----------
+-- 1 waves, 2 calls the other one over, 3 thumb up, 4 5 6 dances, 7 smokes. s: "r" or "l", the hand; t: seconds since it began.
+M.LAST = { 2.6, 2.6, 2.4 } -- how long the short ones take
+M.SMOKE = { up = 1, draw = 1.4, off = 3, out = 3.6, done = 5.4, round = 10 } -- one round: the hand is at the mouth from "up" to "off", he breathes out from "out" to "done"
+-- the fingers in the space of the hand, the same on both sides: name, turn, how far it bends in a fist and around a cigarette
+local FINGERS = {
+  { "thumb_01", { 0.0255, 0.2768, -0.0880, -0.9565 }, 0, 0 }, { "thumb_02", { -0.0364, -0.1520, 0.2300, 0.9606 }, 0, 0 }, { "thumb_03", { 0, 0, 0, -1 }, 0, 0 },
+  { "indexFinger_01", { 0.0003, 0.0658, -0.0043, -0.9978 }, 75, 12 }, { "indexFinger_02", { -0.0056, -0.0547, 0.1024, 0.9932 }, 165, 25 }, { "indexFinger_03", { 0.0045, 0.0280, -0.1591, -0.9869 }, 230, 35 },
+  { "finger_01", { -0.0025, -0.0439, -0.0565, -0.9974 }, 75, 40 }, { "finger_02", { 0.0019, 0.0242, 0.0778, 0.9967 }, 165, 95 }, { "finger_03", { -0.0166, -0.0965, -0.1691, -0.9807 }, 230, 140 },
+}
+local function Fingers(q, s, fist) -- fist: a thumb up; otherwise he holds a cigarette
+  local out, hand = {}, q[INDEX["hand_" .. s]]
+  for i, f in ipairs(FINGERS) do
+    local bend = i <= 3 and about(2, fist and -48 or 0) or about(3, fist and f[3] or f[4])
+    out[i] = { f[1] .. "_" .. s, mul(hand, mul(bend, f[2])) }
+  end
+  return out
+end
+local function Aim(q, s, along, thumb) -- turns the hand: where the fingers point and where the thumb is
+  local k = s == "l" and 1 or -1 -- the axes of the right hand look the other way
+  local x = unit({ along[1] * k, along[2] * k, along[3] * k })
+  local z = add({ thumb[1] * k, thumb[2] * k, thumb[3] * k }, x, -dot(x, thumb) * k)
+  local first = arc({ 1, 0, 0 }, x)
+  z = rot(inv(first), unit(z)) -- now it lies across the first axis: what is left is a turn about it
+  q[INDEX["hand_" .. s]] = mul(first, about(1, math.deg(math.atan(-z[2], z[3]))))
+end
+local function Arm(q, hip, s, to, pole, along, thumb) -- to: the wrist from the hip; the first number of each is outwards
+  local out = s == "l" and 1 or -1
+  local function side(v) return { v[1] * out, v[2], v[3] } end
+  Reach(q, hip, INDEX["upperarm_" .. s], add(hip, side(to)), side(pole))
+  Aim(q, s, side(along), side(thumb))
+end
+local function Ease(t) t = clamp(t, 0, 1); return t * t * (3 - 2 * t) end
+local function Dance(q, hip, n, t) -- the feet are where the walking body has them
+  local at = Places(q, hip)
+  local ankle, sin = { l = at[INDEX.foot_l], r = at[INDEX.foot_r] }, math.sin
+  local function Legs(to, lift) -- lift: { l, r } how the feet leave their places
+    for _, s in ipairs({ "l", "r" }) do
+      local by = lift and lift[s] or { 0, 0, 0 }
+      Reach(q, to, INDEX["thigh_" .. s], add({ ankle[s][1], ankle[s][2], math.max(FOOT, ankle[s][3]) }, by), { (s == "l" and 1 or -1) * 0.3, 1, 0.2 })
+    end
+    return to
+  end
+  if n == 4 then -- disco: the arm goes up and down across him, the hips from side to side
+    local b = t * math.pi * 2 / 1.1
+    local up, sway = Ease(0.5 + 0.7 * sin(b / 2)), sin(b / 2)
+    local to = Legs({ hip[1] + 7 * sway, hip[2] - 2, hip[3] - 5 - 3 * math.abs(sin(b)) })
+    Bend(q, { spine_01 = 0.5, spine_02 = 0.8, spine_03 = 1, neck_01 = 0.6 }, 2, 7 * sway)
+    Bend(q, TURN, 3, -18 + 30 * up)
+    Arm(q, to, "r", { 38 * up - 14 * (1 - up), 22 + 8 * (1 - up), 98 * up + 6 * (1 - up) }, { 1, -0.3, -0.3 }, { up - 0.45, 0.3, 2.2 * up - 1 }, { -0.2, 1, 0.2 })
+    Arm(q, to, "l", { 17, 3, 6 }, { 1, -0.7, 0 }, { -0.8, 0.5, -0.5 }, { 0, 0.3, 1 }) -- the other hand on the hip
+    return to
+  elseif n == 5 then -- twist: the hips turn, the arms go against them
+    local b = t * math.pi * 2 / 0.72
+    local turn, down = sin(b), 14 + 9 * sin(b / 8)
+    q[1] = mul(about(3, 36 * turn), q[1])
+    local to = Legs({ hip[1], hip[2] - 3, hip[3] - down })
+    Bend(q, { spine_01 = 0.3, spine_02 = -0.4, spine_03 = -0.9, clavicle_l = -0.9, clavicle_r = -0.9, neck_01 = -0.2 }, 3, 30 * turn)
+    Bend(q, LEAN, 1, -10)
+    Bend(q, { foot_l = 1, ball_l = 1, foot_r = 1, ball_r = 1 }, 3, 33 * turn)
+    for _, s in ipairs({ "l", "r" }) do
+      local k = s == "l" and turn or -turn
+      Arm(q, to, s, { 27, 24 + 16 * k, 28 + 7 * k }, { 0.8, -1, -0.4 }, { -0.35, 1, 0.25 }, { 0, -0.2, 1 })
+    end
+    return to
+  end
+  -- 6, squatting: one leg after the other goes out in front, the arms are folded
+  local b = t / 0.5
+  local leg, k = math.floor(b) % 2 == 0 and "l" or "r", sin(math.pi * (b % 1))
+  local kick = { l = { 4, 0, 0 }, r = { -4, 0, 0 } }
+  kick[leg] = { (leg == "l" and 1 or -1) * 6, 46 * k, 13 * k }
+  local to = Legs({ hip[1], hip[2] - 14, 40 + 9 * k }, kick)
+  Bend(q, LEAN, 1, -6)
+  Bend(q, { ["foot_" .. leg] = 1, ["ball_" .. leg] = 1 }, 1, 40 * k)
+  Arm(q, to, "l", { -9, 27, 41 }, { 1, 0.1, -0.1 }, { -1, 0.1, 0 }, { 0, 0, 1 })
+  Arm(q, to, "r", { -9, 31, 35 }, { 1, 0.1, -0.1 }, { -1, 0.1, 0 }, { 0, 0, 1 })
+  return to
+end
+local MOUTH = { 0, 11.5, 3.5 } -- from the bone of the head
+M.MOUTH_AT = rot(inv(M.BONES[INDEX.head][5]), MOUTH) -- the same in the axes of that bone
+function M.Mouth(q, hip) return add(Places(q, hip)[INDEX.head], rot(q[INDEX.head], M.MOUTH_AT)) end
+local function Gesture(q, hip, n, t, s) -- one arm over whatever the body does; the hand and its fingers
+  if n == 1 then
+    local w = math.sin(t * math.pi * 2 * 1.7)
+    Arm(q, hip, s, { 42 + 9 * w, 13, 74 }, { 1, 0, -0.8 }, { 0.45 * w, 0.05, 1 }, { -1, 0, 0 })
+  elseif n == 2 then
+    local w = 0.5 - 0.5 * math.cos(t * math.pi * 2 * 1.25) -- 0 the arm is out, 1 the hand has come to him
+    Arm(q, hip, s, { 24 - 4 * w, 48 - 17 * w, 46 + 12 * w }, { 0.6, -0.4, -1 }, { -0.25 * w, 1 - 1.1 * w, 0.25 + w }, { 1, 0, 0 })
+  elseif n == 3 then
+    Arm(q, hip, s, { 17, 41, 43 + 4 * math.sin(math.min(t, 0.9) / 0.9 * math.pi * 2) }, { 0.7, -0.5, -1 }, { -0.25, 1, 0.15 }, { 0, 0, 1 })
+    return Fingers(q, s, true)
+  else
+    local r = M.SMOKE
+    t = t % r.round
+    local up = Ease(t / r.up) * (1 - Ease((t - r.off) / 0.9))
+    local out, mouth = s == "l" and 1 or -1, M.Mouth(q, hip)
+    local along, thumb = unit({ -0.62 * out, 0.1, 0.78 }), { out, 0, 0.8 }
+    local there = add(add(mouth, along, -13.5), { 0, 1, 0 }, 4.5) -- the cigarette is between his fingers, its end at his lips
+    local low = add(hip, { 25 * out, 19, 16 + math.sin(t * 1.1) })
+    -- in a bow before the body, not through the chest
+    local way = add(add(low, add(there, low, -1), up), { 4 * out, 9, 0 }, math.sin(math.pi * up))
+    Reach(q, hip, INDEX["upperarm_" .. s], way, { 0.8 * out, -0.3, -1 })
+    local k = up
+    Aim(q, s, add({ -0.25 * out * (1 - k), 0.9 * (1 - k), -0.35 * (1 - k) }, along, k), add({ 0.35 * out * (1 - k), 0, 1 - k }, thumb, k))
+    return Fingers(q, s, false)
+  end
+end
 -- o.kind: "walk" (src = turns of the walking body, hip = its hip), "car" (src = turns of the figure's own driving animation, hip = its hip),
 -- "sit", "lie" (hip = where his hip has to be). o.crouch 0..1, o.lift: how far the walking body has sunk into the ground,
 -- o.pitch: where he looks, + up, o.turn: his body against the figure's space, o.yaw: where he looks against his body, + to his right,
 -- o.floor (sit), o.lap: hands on the lap (car), o.time: seconds, for the breath
+-- o.act: a gesture { n, t, s } over it, see above. The third thing that comes back are the fingers, if they are not as always
 function M.Make(src, hip, o)
   local kind, q = o.kind, nil
   local pitch, yaw = clamp(o.pitch or 0, -75, 80), clamp(o.yaw or 0, -80, 80)
@@ -178,14 +286,18 @@ function M.Make(src, hip, o)
     if kind == "sit" then Sit(q, hip, o.floor or hip[3] - 48)
     else Lie(q, hip, math.sin((o.time or 0) * 1.3)); pitch, yaw = 0, 0 end
   end
+  local act, fingers = o.act, nil
+  if act and act[1] >= 4 and act[1] <= 6 then hip = Dance(q, hip, act[1], act[2]) end
   if pitch ~= 0 then Bend(q, LOOK, 1, pitch) end
   if yaw ~= 0 then Bend(q, TURN, 3, yaw) end
+  if act and (act[1] < 4 or act[1] == 7) then fingers = Gesture(q, hip, act[1], act[2], act[3]) end
   if o.turn and o.turn ~= 0 then
     local z = about(3, o.turn)
     for i = 1, N do q[i] = mul(z, q[i]) end
+    for _, f in ipairs(fingers or {}) do f[2] = mul(z, f[2]) end
     if kind == "walk" then hip = rot(z, hip) end
   end
-  return q, hip
+  return q, hip, fingers
 end
 function M.Between(q, hip, p, was, k) -- from the pose "p, was" to the pose "q, hip"
   local out = {}
@@ -201,6 +313,9 @@ function M.Rotator(q) -- degrees, as FQuat::Rotator
   end
   return { Pitch = math.deg(math.asin(2 * s)), Yaw = math.deg(yaw), Roll = math.deg(math.atan(-2 * (w * x + y * z), 1 - 2 * (x * x + y * y))) }
 end
+local BLOWS = { 1, 1, 1 } -- the smoke of a tire flies between its own three axes (run287)
+M.UP = M.Rotator(arc(BLOWS, { 0, 0, 1 }))
+M.BREATH = M.Rotator(arc(BLOWS, rot(inv(M.BONES[INDEX.head][5]), { 0, 1, -0.15 }))) -- in the axes of the head: forward, a little down
 function M.Turn(r) -- degrees -> { x, y, z, w }, as FRotator::Quaternion
   local p, y, l = math.rad(r.Pitch) / 2, math.rad(r.Yaw) / 2, math.rad(r.Roll) / 2
   local sp, cp, sy, cy, sr, cr = math.sin(p), math.cos(p), math.sin(y), math.cos(y), math.sin(l), math.cos(l)

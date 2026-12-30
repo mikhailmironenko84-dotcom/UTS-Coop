@@ -1,4 +1,4 @@
-﻿UTS-Coop 0.16.0: UNDER the SAND for two players. Guide for the HOST
+﻿UTS-Coop 0.19.0: UNDER the SAND for two players. Guide for the HOST
 ===================================================================
 
 HOST is the player whose world is played. FRIEND is the player who joins.
@@ -7,7 +7,7 @@ Any player can be the HOST.
 BEFORE THE FRIEND JOINS
 1. Close the game.
 2. Run 1_INSTALL.bat. It saves a copy of the saves to Documents\UTS-Coop-backup and installs the mod.
-   Wait for the lines "version 0.16.0" and "DONE".
+   Wait for the lines "version 0.19.0" and "DONE".
 3. Run HOST_1_firewall_for_VPN.cmd once, also if it was run for an older version: now it lets the connection
    check (ping) in as well. Players can get in only from a VPN and the home network. If it asks about rules that
    block the game, type YES: HOST_3 turns them on again.
@@ -36,6 +36,11 @@ FIRST TEST, 10-15 MINUTES
 [ ] Each in their own car: drive side by side, push each other a little. The cars do not fly up and stand in the same place for both
 [ ] Hitch a trailer, the FRIEND drives: normal speed, the trailer follows
 [ ] Tunnel with two cars: the FRIEND SITS AT THE WHEEL of one, the HOST drives in with the other. After loading both are there
+[ ] Drive with a trailer at 100 km/h, first the HOST, then the FRIEND: no car flies up, both see the same car in front
+[ ] Next to each other: N, then 1. One has 100 less, the other 100 more. Then the other way round
+[ ] B and the digits 1 to 6, then K: the other player sees the gesture, the dance and the smoke
+[ ] The passenger presses C: the car from outside, once more C: inside again
+[ ] After 15 minutes both see "World saved."
 [ ] Weather and time are the same
 [ ] At night: it is dark, the headlights reach far, lamps in houses can be seen. Is it as dark for the FRIEND? Too dark or too light:
     open the console (~ or F10) and type, for example, coop night 0.2 0.2 (ground and sky, from 0.02 to 1; 1 = as in the game)
@@ -48,7 +53,7 @@ FIRST TEST, 10-15 MINUTES
 IF THE FRIEND CANNOT JOIN
 - Is the FRIEND online in Radmin? If not and zapret is used: turn zapret off, connect Radmin,
   turn zapret on again.
-- Online, but cannot join: was HOST_1 run? Was the world opened with "Play together (host)" or Ctrl+F5? Do both have version 0.16.0?
+- Online, but cannot join: was HOST_1 run? Was the world opened with "Play together (host)" or Ctrl+F5? Do both have version 0.19.0?
 - The FRIEND presses "Join a friend" again after half a minute.
 - Radmin does not work at all: both install ZeroTier and join one network, the mod shows the address when the world has loaded.
 - ZeroTier does not work either: HOST_2_without_VPN.cmd. It opens a port to the internet, better only for the address
@@ -58,5 +63,5 @@ IMPORTANT
 - The HOST drives into the tunnel. At that moment the FRIEND rides along or sits at the wheel of the second car.
   If the FRIEND has got out of it, it goes home to the garage.
 - Something new gets in the way: its parts can be turned off, see DETAILS.txt. The same on both computers.
-- Press Ctrl+F5 once an hour: the game itself saves the world rarely.
+- The mod saves the world every 15 minutes. How to go back to the save before: DETAILS.txt.
 - If the FRIEND's game crashed, the FRIEND should join no sooner than one minute later.

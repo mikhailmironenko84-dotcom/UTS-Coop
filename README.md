@@ -4,7 +4,7 @@ A co-op mod that lets **two players** travel through **UNDER the SAND** together
 
 The game itself is made for one player. With the mod one player opens their world and the other one joins it over the internet. From then on both see each other, drive the same car, open the same doors, pick up the same things and shop in the same store.
 
-**[Download UTS-Coop_v0.16.0_EN.zip](download/UTS-Coop_v0.16.0_EN.zip?raw=true)**: the same archive for both players. Version 0.16.0, a test version.
+**[Download UTS-Coop_v0.19.0_EN.zip](download/UTS-Coop_v0.19.0_EN.zip?raw=true)**: the same archive for both players. Version 0.19.0, a test version.
 
 Unofficial, not connected with the developer of the game. Both players need their own copy of the game on Steam.
 
@@ -60,17 +60,21 @@ Step by step: [guide for the HOST](HOST_GUIDE.txt), [guide for the FRIEND](FRIEN
 | Ctrl+F5 | HOST | open the game for the FRIEND, save the world |
 | Ctrl+F9 | FRIEND | join again |
 | G | both | take or leave the passenger seat |
+| C | passenger | look at the car from outside and back, as the driver does |
+| B, then 1 to 6 | both | wave, come here, thumb up, disco, twist, squat dance |
+| K | both | smoke a cigarette, once more = enough |
+| N, then 1 to 3 | both | give 100, 500 or 1000 to the player next to you |
 | F6 | both | write details to the log |
 
 ## Good to know
 
 - Both players need the same version of the mod and of the game. With different versions the mod shows a message.
 - On the FRIEND's computer "File 3" in the menu is used for the HOST's world. Do not keep an own world there. "File 1" and "File 2" are not touched.
-- The HOST drives into the tunnel to a new biome. The world loads again and the FRIEND comes back without doing anything.
+- The HOST drives into the tunnel to a new biome. The world loads again behind a loading screen and the FRIEND comes back without doing anything.
 - Two cars can go: when the HOST drives in, the FRIEND must sit at the wheel of the second one. Otherwise it goes home to the garage.
 - The game has been updated? The main menu says when the mod has not been tested with that version yet.
 - Something gets in the way? Night, headlights, menu buttons and other parts can be changed or turned off in `config.lua`, see [details](DETAILS.txt).
-- The game itself saves the world rarely. In a long session the HOST presses Ctrl+F5 once an hour.
+- The game itself saves the world rarely, so the mod saves it every 15 minutes and keeps the save before as a copy.
 - After a lost connection, a crash or a restart of the HOST's game the mod tries to bring the FRIEND back for up to 15 minutes.
 - `HOST_2_without_VPN.cmd` opens a port to the internet, for the FRIEND's address only or for everybody. Run it only when no VPN works, and `HOST_3_undo.cmd` after playing.
 - Texts in Russian: `Language = "ru"` in `ue4ss/Mods/UTSCoop/Scripts/config.lua`.
@@ -81,14 +85,32 @@ Step by step: [guide for the HOST](HOST_GUIDE.txt), [guide for the FRIEND](FRIEN
 - Two cars of the same model may swap their drivers in a tunnel. Nothing is lost.
 - The in-game voice has not been tested. Use Discord or Telegram.
 - The driver cannot get out of a car that lies on its side, as in the game itself. "Restore the car" in the pause menu helps.
-- Version 0.12.0 was played between two homes for almost two hours: England and Russia, over Radmin VPN, in one car. Everything newer has been tested only in two copies of the game on one computer with a simulated bad connection, up to three hours in a row. The new menu buttons have been pressed there with the keyboard, not with the mouse. A trailer behind the FRIEND, two cars at once and their collisions have not been tried between two homes yet.
+- After an interrupted line of several seconds the car of the other player is put where it really is at once: it jumps on the screen.
+- Version 0.16 was played between two homes for two hours, in two cars. What went wrong there is corrected since version 0.17. Version 0.19.0 has been tested only in two copies of the game on one computer with a simulated bad connection, not between two homes yet.
 
 Something went wrong: leave the game and, without starting it again, run `3_COLLECT_LOG.bat`. The log contains the VPN addresses of the players.
 
-## New in 0.16.0
+## New in 0.19.0
+
+- **Gestures and dances** (B, then a digit): wave, come here, thumb up, disco, twist, squat dance. **Smoking** with smoke: K. You see yourself from outside.
+- **Give money** to the other player: N, then 1, 2 or 3.
+- **Automatic save** every 15 minutes while you play together. The save before stays as a copy.
+- **The passenger can look at the car from outside**, with the same key as the driver.
+
+## New in 0.17
+
+- **Cars with a trailer no longer fly up.** The other player's trailer is now moved in the same way as the car in front of it. Tested up to 110 km/h, with interruptions of the line and through tunnels.
+- **The load stays in the car** at both players when a wheel is changed and after a tunnel.
+- **The same order on the road.** The other player's car is shown where it is now, not where it was 0.3 s ago. At 100 km/h it was 8 to 11 m too far back, and each player saw himself in front.
+- **Wheels jam for both** at the same moment, and are free for both after the repair. Before, a whole wheel could stand still for one player only.
+- **Lights no longer blind at night.** The moon, lamps and the headlights of the other car have the same halo as in the game, and the own headlights are weaker near the car.
+- **A loading screen for the FRIEND** covers the main menu while the world loads, also after every tunnel.
+- The FRIEND gets back to the wheel after a tunnel on a slow computer too.
+
+## New in 0.16
 
 - **Buttons in the main menu.** The HOST opens the game with "Play together (host)" and the address is copied by itself. The FRIEND pastes it next to "Join a friend". The console is no longer needed.
-- **Dark nights.** Ground and sky are ten times darker than in the game, the same for both players. Lamps and lit rooms stand out three times as much. The HOST changes it while playing with the console command `coop night 0.1 0.1`; `coop night 1 1` is the night of the game itself.
+- **Dark nights.** Ground and sky are ten times darker than in the game, the same for both players. Lamps and lit rooms stand out more. The HOST changes it while playing with the console command `coop night 0.1 0.1`; `coop night 1 1` is the night of the game itself.
 - **Headlights** reach three times as far, about 60 to 70 m.
 - **Instruments** of a car are weakly lit at night.
 - **More frames with the same picture.** Cars and wheels that nobody is near work five times a second, and at the highest quality level the fog is calculated less finely. Measured on one PC: about a third more frames in a tunnel, a quarter more in a house, almost no difference on the road.

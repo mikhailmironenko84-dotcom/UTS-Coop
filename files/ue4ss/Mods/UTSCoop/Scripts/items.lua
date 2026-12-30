@@ -3,7 +3,7 @@
 -- with the same ones, and only changes travel: taken, put down, moved, used up, new. The host's world is the real one:
 -- nothing vanishes there unless the friend had it in his hands, and what he had stays there when he leaves.
 local M = {}
-local P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, Placed, Seats, cfg
+local P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, Placed, Seats, cfg, HookOnce
 
 local CLASS = "__ITEM_Parent_C"
 local Items = {}    -- number -> thing. The number is kept in the thing itself, the game does not use that field
@@ -359,24 +359,43 @@ local Fastened = {} -- cars where that was done here for the other player
 -- v0.12.0: the game fastens the things in the bed once, when somebody sits down at the wheel. What was laid in afterwards hung in the air at the friend, fell off a trailer
 -- on the way, and held it (run168). The host fastens it too, and tells the friend where in the bed each one lies
 local InBed = {} -- host: number -> told that it is fastened
-local function Late(car) -- a thing lies still in the bed or on the trailer and is not fastened
-  local class, speed = StaticFindObject("/Game/_ITEMS/__ITEM_Parent.__ITEM_Parent_C"), car:GetVelocity()
+local function Loose(car) -- what lies in the bed or on the trailer and is not fastened
+  local out, class = {}, StaticFindObject("/Game/_ITEMS/__ITEM_Parent.__ITEM_Parent_C")
   local trailer = car.MyTrailer and car.MyTrailer:IsValid() and car.MyTrailer
   for _, box in ipairs({ car.ItemsLocker or false, trailer and trailer.boxItemsLocker }) do
     local there = {}
     if box and box:IsValid() then box:GetOverlappingActors(there, class) end
     for _, e in ipairs(there) do
       local i = e:get()
-      if Alive(i) and No(i) and not Hot[No(i)] and not Away[No(i)] and not Parent(i) and not i.InHand and not i.IsSelling then
-        local v = i:GetVelocity()
-        if (v.X - speed.X) ^ 2 + (v.Y - speed.Y) ^ 2 + (v.Z - speed.Z) ^ 2 < 30 ^ 2 then return true end
-      end
+      if Alive(i) and No(i) and not Away[No(i)] and not Parent(i) and not i.InHand and not i.IsSelling then out[#out + 1] = i end
     end
+  end
+  return out
+end
+local function Late(car) -- one of them lies still
+  local speed = car:GetVelocity()
+  for _, i in ipairs(Loose(car)) do
+    local v = i:GetVelocity()
+    if not Hot[No(i)] and (v.X - speed.X) ^ 2 + (v.Y - speed.Y) ^ 2 + (v.Z - speed.Z) ^ 2 < 30 ^ 2 then return true end
   end
   return false
 end
+-- v0.17.0: with every wheel or tire that is changed, also one that bursts on the way, the game fastens the load and lets it go 0.2 s later, unless the player of this PC sits in that car.
+-- The copy of a car that stands is pinned to its place by the net but its body never rests: what is let go rides along the bed as on a belt, the upper things jump out (first real game, 29.12.2026)
+local UNLOCK = "/Game/VehicleSystem/DemoAssets/Vehicle_DemoBase.Vehicle_DemoBase_C:UnlockTrunkItems"
+local function Hold(i) i.StaticMesh:SetSimulatePhysics(false); i.StaticMesh:SetCollisionEnabled(1) end -- where it is, as the game holds things in the bed of a car
+local function OnUnlock(self) -- the game has just let go, nothing has moved yet
+  local car, role = self:get(), NetRole()
+  local who = role ~= "standalone" and Seats.Driver(car)
+  if who and who ~= (role == "server" and "host" or "friend") then car:LockTrunkItems() -- the other one is on the way with it
+  elseif role == "client" and not who then
+    local v = car:GetVelocity()
+    if v.X ^ 2 + v.Y ^ 2 < 100 ^ 2 then for _, i in ipairs(Loose(car)) do Hold(i) end end
+  end
+end
 local function BedTick()
   local server, on = NetRole() == "server", cfg.FriendTrailer ~= false
+  HookOnce(UNLOCK, function(self) Safe("items.unlock", OnUnlock, self) end)
   local other, told, news = server and "friend" or "host", {}, {}
   for key, car in pairs(Seats.CarsByKey()) do
     local who, new = Seats.Driver(car), Seats.NewTrailer(car)
@@ -441,9 +460,9 @@ local function Look(i, soon) -- has it moved or changed since both PCs knew it?
   if not Told[no][1] then Told[no][1] = Place(i); return end -- it has just come off the bed, the host will say where it is
   local far, condition = Off(i, Told[no][1]), Condition(i, Wheel[no])
   if NetRole() == "client" and not soon then
-    if far > 30 ^ 2 then -- moved here only: back to where the host has it, and held there as the game holds things in the bed of a car.
+    if far > 30 ^ 2 then -- moved here only: back to where the host has it, and held there.
       Move(i, Told[no][1]) -- a car that stands an inch lower here would throw it out again and again
-      i.StaticMesh:SetSimulatePhysics(false); i.StaticMesh:SetCollisionEnabled(1)
+      Hold(i)
     end
     if condition ~= Told[no][2] then Told[no][2] = condition; Send("STATE|" .. no .. "|" .. condition) end -- he has poured from it
     return
@@ -779,8 +798,11 @@ local function Tick()
     if calm >= 28 then asked = os.time(); List = {}; Send("ITEMS") end
   elseif role == "client" and not ready and os.time() - asked > 30 then asked = false -- something went wrong, once more
   end
-  if not ready then return end
   turn = turn + 1
+  if not ready then
+    if role == "server" and turn % 4 == 0 then BedTick() end -- v0.17.0: the friend sits at the wheel 7 s and more before he asks for the list, till then his load lay loose here and slid off the bed (run280)
+    return
+  end
   if role == "server" then WithTick() end
   if turn % 4 == 0 then BedTick() end
   if role == "server" and #RemotePCs() == 0 then return end
@@ -790,7 +812,7 @@ end
 
 function M.Forget() Forget(); List, With, Stock = {}, {}, {}; Pictures, shown, lit = {}, "", nil end
 function M.Init(api)
-  P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, Placed, Seats, cfg = api.P, api.Safe, api.Send, api.NetRole, api.LocalPC, api.RemotePCs, api.LocalHero, api.Placed, api.Seats, api.cfg
+  P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, Placed, Seats, cfg, HookOnce = api.P, api.Safe, api.Send, api.NetRole, api.LocalPC, api.RemotePCs, api.LocalHero, api.Placed, api.Seats, api.cfg, api.HookOnce
   api.On("ITEMS", function() if NetRole() == "server" and cfg.SyncItems ~= false then SendList() end end)
   api.On("LIST", OnList); api.On("BED", OnBed); api.On("LISTED", OnListed); api.On("TAKE", OnTake); api.On("NO", OnNo); api.On("PUT", OnPut)
   api.On("MOVE", OnMove); api.On("GONE", OnGone); api.On("NEW", OnNew); api.On("FITS", OnFits); api.On("OFF", OnOff); api.On("STOCK", OnStock); api.On("STATE", OnState); api.On("HOLD", OnHold)

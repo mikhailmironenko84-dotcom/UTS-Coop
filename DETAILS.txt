@@ -1,11 +1,11 @@
-﻿UTS-Coop 0.16.0: UNDER the SAND for two players. Details
+﻿UTS-Coop 0.19.0: UNDER the SAND for two players. Details
 ========================================================
 
 HOST is the player whose world is played. FRIEND is the player who joins.
 Any player can be the HOST.
 
 THE MAIN THINGS
-- Both players have the same mod version: 0.16.0. Never mix it with an old one (0.5.3): that damages the FRIEND's save.
+- Both players have the same mod version: 0.19.0. Never mix it with an old one (0.5.3): that damages the FRIEND's save.
 - "File 3" in the game menu is used by the mod. The HOST's world is downloaded there on the FRIEND's computer.
   Do not keep an own world in "File 3".
 - The mod does not touch the FRIEND's own worlds in "File 1" and "File 2".
@@ -66,9 +66,24 @@ MENU AND KEYS
 Ctrl+F5  HOST: open the game for the FRIEND when the world is already loaded
 Ctrl+F9  FRIEND: join again
 G        take the passenger seat of the nearest car, or leave it
+C        as the passenger too: look at the car from outside and back, as the driver does. The mouse wheel moves nearer and farther
+B        gestures and dances: a list appears, then a digit. 1 wave, 2 come here, 3 thumb up, 4 disco, 5 twist, 6 squat dance
+K        smoke a cigarette, once more = enough
+N        give money to the player next to you: 1 = 100, 2 = 500, 3 = 1000
 F6       write details to the log when something is wrong
 Better talk over Discord or Telegram.
 Texts of the mod in Russian: in the file ue4ss\Mods\UTSCoop\Scripts\config.lua set Language = "ru".
+
+GESTURES, SMOKING, MONEY, AUTOMATIC SAVE
+- Waving, calling over and thumb up also work while walking and as the passenger. Dances only while standing still, nothing at the wheel.
+- While you dance, or smoke standing still, you see yourself from outside and the mouse turns the camera. Walk on and the dance is over.
+- Money: not farther than 5 metres from each other, and not more than you have. If the line breaks, the sum is neither lost nor doubled.
+- While the game is open for the FRIEND, the world of the HOST is saved every 15 minutes, both see "World saved.". The mod waits while
+  the HOST falls, dies or sleeps, or the FRIEND is still coming in. A HOST who was the passenger is at the wheel after loading.
+- The save before stays as a copy. To go back to it: close the game, open %LOCALAPPDATA%\UnderTheSandREDUX\Saved and copy BOTH files.
+  For "File 1" (for "File 2" the digit is 2):
+    utscoop_before_autosave_UTSR_SaveSlot_1.sav         into the folder SaveGames as UTSR_SaveSlot_1.sav
+    utscoop_before_autosave_UTSR_SaveSlot_1_friend.txt  next to it as utscoop_friend_UTSR_SaveSlot_1.txt
 
 NIGHT, HEADLIGHTS, GRAPHICS
 - Nights are really dark: ground and sky are ten times darker than in the game. Stars, moon and lamps stay bright, the day is as before.
@@ -76,9 +91,9 @@ NIGHT, HEADLIGHTS, GRAPHICS
   (~ or F10) and types
     coop night 0.1 0.1
   The first number is the ground, the second one the sky. From 0.02 (almost black) to 1 (as in the game). The mod remembers them.
-- Lamps and lit rooms stand out three times as much at night. Another number: NightLamps in config.lua of the HOST, 1 = as in the game.
-- Headlights reach three times as far, about 60 to 70 m, and are as bright as before near the car. This works for all cars.
-  Another number: HeadlightReach in config.lua.
+- Lamps and lit rooms stand out one and a half times as much at night, without a stronger halo around them. Another number: NightLamps in config.lua of the HOST, 1 = as in the game.
+- Headlights reach three times as far, about 60 to 70 m. At night they are half as bright near the car, so that a car in front is not burnt white. This works for all
+  cars. Other numbers: HeadlightReach and HeadlightNear in config.lua, 1 = as in the game.
 - At night the instruments of a car are weakly lit, and the panel a little. The light is on while somebody sits in the car, the engine
   runs or the headlights are on. Another strength: DashLight in config.lua, from 0.1 to 10. Each player has an own one.
 - If shadows and view distance are at the highest level in the menu of the game, the mod makes shadows and fog better still, and the
@@ -107,7 +122,8 @@ SHARED BY BOTH
 - Things: whatever one takes, puts down, throws or uses up, the other one sees. If both grab the same thing, the HOST gets it.
 - Shop and vending machine: a sold thing disappears for both, the buyer pays. The trader looks the same for both.
 - Broken glass in a window hurts only the one who climbs in. Radiation works for each player separately.
-- Car parts: either player can take them off and put them on.
+- Car parts: either player can take them off and put them on. A worn wheel jams for both at the same moment, and turns again for both
+  when it has been repaired or taken off and put on.
 - "Restore the car" in the pause menu turns the car over for both, the one who pressed it pays.
 
 SEPARATE FOR EACH (not a bug)
@@ -119,7 +135,8 @@ SEPARATE FOR EACH (not a bug)
 RULES THAT PREVENT TROUBLE
 - The HOST drives into the tunnel to a new biome. At that moment the FRIEND rides along or sits at the wheel of the second car.
   After the tunnel the FRIEND loses the connection for a moment and the world loads again, about a minute.
-  The FRIEND comes back without doing anything.
+  The FRIEND comes back without doing anything. A loading screen covers the main menu until the FRIEND stands next to the HOST,
+  Esc removes it.
 - With two cars: when the HOST drives in, the FRIEND must SIT AT THE WHEEL of the other one. Then it comes along with its trailer and
   things, wherever it is, and stands in front of the HOST's car. The FRIEND is back at the wheel after loading and starts the engine.
   If the FRIEND has got out, that car goes home to the garage, as in the game itself. After the tunnel the HOST waits for the FRIEND
@@ -129,8 +146,7 @@ RULES THAT PREVENT TROUBLE
 - The free camera of the game (console: ToggleDebugCamera) is switched off with the same command. While the FRIEND looks through it,
   the HOST sees the FRIEND stand still.
 - The game itself saves the world only when loading, in a tunnel, on the way home and when leaving through the menu.
-  In a long session the HOST should press Ctrl+F5 once an hour. The world is saved and loaded again,
-  the FRIEND comes back after about a minute.
+  Since 0.19.0 the mod also saves it every 15 minutes, nothing has to be pressed.
 - Cannot leave the driver's seat: a wall or a rock is right at the door. Drive a metre away.
 - When the FRIEND drives, the HOST's car takes less damage from a crash than the FRIEND sees.
 - When the two cars hit each other, each computer works out the hit by itself: the cars push each other, but do not fly up.
@@ -165,17 +181,18 @@ are possible. Copy the folder with the saves before playing and look for a new v
 "Could not join the host. Ctrl+F9: try again": read the reason below this line, fix it, press Ctrl+F9.
 "Connection to the host lost. Going back": do not press anything, wait up to 15 minutes.
 
-KNOWN ISSUES IN 0.16.0
+KNOWN ISSUES IN 0.19.0
+- After an interrupted line of several seconds the car of the other player is put where it really is at once: it jumps on the screen.
+- When a wheel is changed while things in the truck bed lie inside each other, one of them may still jump out, as in the game itself.
 - On a bad connection, when the FRIEND drives and the HOST stands in the truck bed, the FRIEND may see the HOST tremble.
 - The in-game voice has not been tested.
 
 WHAT HAS BEEN TESTED
 Version 0.9.3: one session of about 45 minutes between two countries with two Steam accounts, no disconnects outside
 the loading of a tunnel. Version 0.12.0: almost two hours between England and Russia over Radmin VPN, in one car, no crashes of the
-game. Everything newer has been tested only in two copies of the game on one computer with a simulated bad connection, up to three
-hours in a row. The buttons in the main menu have been pressed there with the keyboard, not with the mouse. If a click or Ctrl+V does
-not work: Ctrl+F5 for the HOST, F10 and coop with the address for the FRIEND. A trailer behind the FRIEND, a second car through the
-tunnel and crashes of two cars have not been tried between two homes yet.
+game. Version 0.16: two hours between two homes, in two cars. Cars with a trailer flew up there, things fell out, wheels jammed for
+one player only, lights blinded at night, and each saw himself in front. This is corrected since version 0.17.
+Version 0.19.0 has been tested only in two copies of the game on one computer with a simulated bad connection, not between two homes yet.
 ZeroTier, Tailscale and playing without a VPN have not been tested between two homes.
 
 TURN OFF PARTS OF THE MOD
@@ -187,7 +204,16 @@ the game again. The first three may differ between the players.
   NightLight = 1, NightSky = 1   night as in the game (or the command of the HOST: coop night 1 1)
   NightLamps = 1          lamps as in the game
   HeadlightReach = 1      headlights as in the game
+  HeadlightNear = 1       headlights near the car as bright as in the game
   MaxGraphics = false     shadows and fog are not touched
+  AutoSaveMinutes = false only the game itself saves (the HOST sets it; a number = every so many minutes)
+  GiveMoney = false       no giving of money. Another key: GiveMoney = "I"
+  Gestures = false        no gestures and dances. Another key: Gestures = "V"
+  Smoke = false           no smoking. Another key: Smoke = "O"
+  LoadingScreen = false   no loading screen, the main menu can be seen while the FRIEND comes in
+  JamForBoth = false      each computer decides by itself whether a wheel jams
+  TrailerSync = false     trailer of the other player as in 0.16 (over 60 km/h it may fly up)
+  SameOrder = false       car of the other player as in 0.16 (shown 8 to 11 m behind at 100 km/h)
   PassengerView = false   view of the passenger as in 0.11
   FriendTrailer = false   trailer behind the FRIEND as in 0.11 (the car hardly moves)
   TwoCars = false         tunnel and cars of the same model as in 0.11 (the second car goes home)

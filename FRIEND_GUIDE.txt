@@ -1,16 +1,16 @@
-﻿UTS-Coop 0.16.0: UNDER the SAND for two players. Guide for the FRIEND
+﻿UTS-Coop 0.19.0: UNDER the SAND for two players. Guide for the FRIEND
 =====================================================================
 
 HOST is the player whose world is played. FRIEND is the player who joins.
 Any player can be the HOST.
-Both need the same mod version: 0.16.0. The installer replaces an older one.
+Both need the same mod version: 0.19.0. The installer replaces an older one.
 
 1. INSTALL (once, 2 minutes)
    1) Close the game.
    2) Extract the WHOLE archive to a normal folder, for example on the desktop.
    3) Run 1_INSTALL.bat. It finds the game, saves a copy of the saves to
       Documents\UTS-Coop-backup and installs the mod.
-   4) Wait for the lines "version 0.16.0" and "DONE".
+   4) Wait for the lines "version 0.19.0" and "DONE".
    Blue Windows screen: "More info", then "Run anyway".
    If an antivirus complains about dwmapi.dll: this is the loader of the UE4SS mod system.
    Restore the file from quarantine and run the installer again.
@@ -35,6 +35,10 @@ Both need the same mod version: 0.16.0. The installer replaces an older one.
 
 4. KEYS
    G         take the passenger seat of the nearest car, or leave it
+   C         as the passenger too: look at the car from outside, and back
+   B         gestures and dances: a list appears, press a digit
+   K         smoke a cigarette, once more = enough
+   N         give money to the player next to you: 1 = 100, 2 = 500, 3 = 1000
    Ctrl+F9   join the HOST again (from the main menu)
    F6        write details to the log when something is wrong
    The driver's seat works as usual, either player can drive.
@@ -47,7 +51,7 @@ Both need the same mod version: 0.16.0. The installer replaces an older one.
      the first time the FRIEND has 2500.
    - The HOST drives into the tunnel to a new biome. Ride along or SIT AT THE WHEEL of the second car: then it comes along too.
      If you have got out, it goes home to the garage. The world loads again, about a minute,
-     and the FRIEND comes back without doing anything.
+     and the FRIEND comes back without doing anything. A loading screen covers the main menu meanwhile, Esc removes it.
    - Connection lost: do not press anything, the mod reconnects by itself for up to 15 minutes, even if
      the HOST's game was closed and started again. If it does not work: "Join a friend" in the main menu.
    - The FRIEND's game crashed: start it again and press "Join a friend", the address is already in the line.

@@ -41,6 +41,14 @@ return {
       "\nzapret is running: if there is no connection, add the host's address to its exceptions.",
     ["Загружаю мир хоста. Игра загрузит его дважды."] =
       "Loading the host's world. The game will load it twice.",
+    ["Загружаю мир хоста: "] =
+      "Loading the host's world: ",
+    ["Вхожу в мир хоста."] =
+      "Entering the host's world.",
+    ["Хост проехал туннель. Загружаю новый мир."] =
+      "The host has gone through the tunnel. Loading the new world.",
+    ["Хост возвращается домой. Загружаю мир."] =
+      "The host is going back home. Loading the world.",
     ["Мир хоста пришёл повреждённым. Ctrl+F9: ещё раз."] =
       "The host's world arrived damaged. Ctrl+F9: try again.",
     ["Разные версии мода: у %s %s, у вас %s. Поставьте обоим одну и ту же."] =
@@ -91,5 +99,31 @@ return {
       ": send it to your friend.",
     ["\nЭто ваш настоящий адрес, отправляйте только другу."] =
       "\nThis is your real address, send it only to your friend.",
+    ["Мир сохранён."] =
+      "World saved.",
+    ["Мир не сохранён: на диске нет места."] =
+      "The world is not saved: the disk is full.",
+    ["Вам передали "] =
+      "You were given ",
+    ["Вы отдали "] =
+      "You gave ",
+    [". Теперь у вас "] =
+      ". Now you have ",
+    [". Осталось "] =
+      ". Left: ",
+    ["Чтобы передать деньги, подойдите друг к другу."] =
+      "To give money, come closer to each other.",
+    ["Прошлый перевод ещё идёт, подождите пару секунд."] =
+      "The last transfer is still on its way, wait a few seconds.",
+    ["Столько денег у вас нет."] =
+      "You do not have that much money.",
+    ["Передать деньги: 1 = 100, 2 = 500, 3 = 1000"] =
+      "Give money: 1 = 100, 2 = 500, 3 = 1000",
+    ["Жесты: 1 помахать, 2 подозвать, 3 палец вверх, 4 диско, 5 твист, 6 вприсядку"] =
+      "Gestures: 1 wave, 2 come here, 3 thumb up, 4 disco, 5 twist, 6 squat dance",
+    ["За рулём руки заняты."] =
+      "Your hands are on the wheel.",
+    ["Танцевать можно только стоя на месте."] =
+      "You can only dance while you stand still.",
   },
 }

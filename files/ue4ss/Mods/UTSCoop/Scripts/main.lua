@@ -1,7 +1,7 @@
 -- UTSCoop v0.11.0: co-op core for UNDER the SAND (UE4SS Lua).
 -- Ctrl+F5 = host (saves, then listen server). Ctrl+F9 = join host from config.lua. F6 = UTSCoopProbe.
 -- Bus: server->client PlayerController:ClientMessage, client->server PlayerController:ServerChangeName.
-local VERSION = "0.16.0"
+local VERSION = "0.19.0"
 local PREFIX = "UTS|"
 local CHUNK = 4000           -- base64 chars per message
 local SEND_PER_TICK = 4      -- messages per 100 ms
@@ -119,12 +119,14 @@ end
 -- v0.5.5: a line on the screen, players do not see the log
 local shownNow = nil
 local menu = nil             -- v0.14.0: menu.lua, when switched on
+local cover = nil            -- v0.17.0: cover.lua, when switched on
 local function Hide(w)
   -- after a map change the widget is gone and its address may belong to something else
   if w and w:IsValid() and w:GetClass():GetFName():ToString() == "UserWidget" then w:RemoveFromParent() end
 end
 local function Show(text, seconds, bad)
   Safe("Show", function()
+    if cover and cover.Say(text, bad) then return end -- the loading screen lies above everything, the text stands on it
     if menu and menu.Say(text, bad) then return end -- in the main menu the place for it is under the line with the address
     Hide(shownNow)
     local w = StaticConstructObject(StaticFindObject("/Script/UMG.UserWidget"), GameInstance())
@@ -154,7 +156,7 @@ end
 local function WorldReady()
   local spawners = FindAllOf("BP_ChunkSpawner_C") or {}
   for _, sp in ipairs(spawners) do if sp:IsValid() and not sp.LoadComplete then return false end end
-  for _, w in ipairs(FindAllOf("WBP_LoadingScreen_C") or {}) do if w:IsValid() and w:IsInViewport() then return false end end
+  for _, w in ipairs(FindAllOf("WBP_LoadingScreen_C") or {}) do if w:IsValid() and w:IsInViewport() and not (cover and cover.Is(w)) then return false end end
   return #spawners > 0
 end
 
@@ -563,7 +565,10 @@ On("SAVECHUNK", function(rest)
   Incoming.got = Incoming.got + 1
   Incoming.parts[Incoming.got] = data
   Incoming.at = os.time()
-  if Incoming.got % 20 == 0 then P("world " .. Incoming.got .. "/" .. Incoming.total) end
+  if Incoming.got % 20 == 0 then
+    P("world " .. Incoming.got .. "/" .. Incoming.total)
+    if cover then cover.Say(L("Загружаю мир хоста: ") .. math.floor(100 * Incoming.got / Incoming.total) .. "%") end
+  end
   if Incoming.got == Incoming.total then WorldReceived()
   elseif Incoming.want - Incoming.got <= WINDOW then RequestParts() end
 end)
@@ -703,7 +708,7 @@ On("READY", function(again, fromPC)
     PlacedFor[key] = true
     Walk(hero)
     if Seats then Seats.Tell() end
-    if cfg.TwoCars ~= false then require("convoy").Placed() end
+    if cfg.TwoCars ~= false then require("convoy").Placed(WorldSentTo[key]) end
     local warning = build.Warning()
     P("friend placed next to you"); Show(L("Друг подключился.") .. (warning and "\n" .. warning or ""), warning and 20)
   end
@@ -864,10 +869,11 @@ if RegisterLoadMapPreHook then
     Outbox = {} -- they were about the old world
     settingsFor, waitingCars, takenCars = nil, {}, {}
     require("mirror").Forget()
-    if Seats then Seats.Forget(); require("players").Forget(); require("items").Forget(); require("purse").Forget(); require("convoy").Forget(); require("contact").Forget()
+    if Seats then Seats.Forget(); require("players").Forget(); require("items").Forget(); require("purse").Forget(); require("convoy").Forget(); require("contact").Forget(); require("jam").Forget(); require("keys").Forget(); require("autosave").Forget(); require("gestures").Forget()
       require("night").Forget(); require("lights").Forget(); require("idle").Forget(); require("dash").Forget() end
     require("parts").Forget()
     if menu then menu.Forget() end
+    if cover then cover.Forget() end
   end)
 end
 
@@ -1085,7 +1091,7 @@ mirror.Init({
 local function FixTrailers()
   for _, trailer in ipairs(FindAllOf("Vehicle_Demo_TrailerBase_C") or {}) do
     if trailer:IsValid() then
-      local tell = not (Seats and Seats.FriendTows(trailer))
+      local tell = not (Seats and (Seats.TrailerNet(trailer) or Seats.FriendTows(trailer))) -- v0.17.0: the plugin tells it, else the engine
       if trailer.bReplicateMovement ~= tell then trailer:SetReplicateMovement(tell) end
     end
   end
@@ -1111,15 +1117,28 @@ if cfg.Seats ~= false then
   api.ReadFile, api.ReplaceFile = ReadFile, ReplaceFile
   api.Dir = function() return (os.getenv("LOCALAPPDATA") or "") .. "\\UnderTheSandREDUX\\Saved\\" end
   api.Slot = function() local gi = GameInstance(); return gi and gi.CurrentSaveSlot:ToString() or "" end
+  require("keys").Init(api) -- v0.19.0: the keys of the money and of the gestures
+  if cfg.Gestures ~= false or cfg.Smoke ~= false then require("gestures").Init(api) end
   require("purse").Init(api) -- v0.9.0: the friend's own money and needs
   if cfg.TwoCars ~= false then require("convoy").Init(api) end -- v0.12.0: two cars through the tunnel
   if cfg.CarContact ~= false then require("contact").Init(api) end -- v0.12.0: two cars run into each other
   api.WorldReady, api.Console = WorldReady, Console
+  api.SaveDir = SaveDir
+  api.FriendComing = function() for _, pc in ipairs(AllRemotePCs()) do if not PlacedFor[PCKey(pc)] then return true end end return false end
+  if cfg.AutoSaveMinutes ~= false and cfg.AutoSaveMinutes ~= 0 then require("autosave").Init(api) end -- v0.19.0
   require("night").Init(api) -- v0.13.0: a dark night, the same for both
   require("lights").Init(api) -- v0.13.0: longer headlights, weaker at night
   if cfg.MaxGraphics ~= false then require("graphics").Init(api) end -- v0.13.0: the highest level of the menu as it should be
   if cfg.SleepIdle ~= false then require("idle").Init(api) end -- v0.15.0: what nobody is near works less often
   if cfg.DashLight ~= false then require("dash").Init(api) end -- v0.15.1: the instruments of a car can be read at night
+  if cfg.JamForBoth ~= false then require("jam").Init(api) end -- v0.17.0: a wheel is jammed for both or for nobody
+  if cfg.LoadingScreen ~= false then -- v0.17.0: the friend sees the loading screen of the game while he comes in
+    cover = require("cover")
+    api.Here = function() return api.Placed() and not (RejoinPending or Incoming) end
+    api.Rejoining = function() return RejoinPending end
+    On("TRIP", function(what) cover.Trip(what) end)
+    cover.Init(api)
+  end
 end
 
 -- ---------- the game loads another map (v0.5.5) ----------
@@ -1131,6 +1150,8 @@ RegisterHook("/Script/Engine.GameplayStatics:OpenLevel", function(_, _, level, _
   if role == "server" and reload then
     options:set(o .. "?listen" .. (DIRECT and "?bIsLanMatch" or ""))
     P("host: the game loads the map again, the server stays open")
+    local pc = RemotePCs()[1] -- v0.17.0: straight to him, the queue would be gone with this world. The engine sends it before the map goes
+    if pc then pc:ClientMessage(PREFIX .. "TRIP|" .. o, FName("UTS"), 0.0) end
   elseif role == "client" and reload and JoinTarget() then -- "finish the trip" in the friend's menu, his own world would open
     level:set(FName(JoinTarget())); options:set("")
     P("only the host can finish the trip, going back to him")
@@ -1328,7 +1349,7 @@ GameLoop(2000, function() Safe("SlowTick", SlowTick); Safe("Time", TimeTick) end
 GameLoop(500, function() Safe("ConnTick", ConnTick); Safe("Unpause", UnpauseTick); Safe("Zone", ZoneTick); Safe("OwnHero", OwnHeroTick); Safe("FriendState", FriendStateTick); Safe("WorldSettings", WorldSettingsTick) end)
 GameLoop(100, function()
   if #Outbox > 0 then Safe("Outbox", FlushOutbox) end
-  if Synced and NetRole() == "client" then Safe("GhostLocalCars", GhostLocalCars) end
+  if (Synced or cfg.SyncWorldOnJoin) and NetRole() == "client" then Safe("GhostLocalCars", GhostLocalCars) end -- v0.17.0: also while the world is on its way: his old one has the same cars in the same places after a tunnel, and the game seats him at once (run278)
 end)
 
 -- ---------- hotkeys ----------
