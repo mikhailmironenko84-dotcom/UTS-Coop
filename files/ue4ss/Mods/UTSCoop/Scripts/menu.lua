@@ -121,6 +121,7 @@ local function Build(w)
   width:SetWidthOverride(300); width:SetContent(line)
   row:AddChildToHorizontalBox(join); row:AddChildToHorizontalBox(width)
   local notice = require("build").Notice()
+  if api.OwnBad then notice = (notice and notice .. "\n" or "") .. api.OwnBad end -- v0.21.0: his own settings
   note = Text(tree, notice or "", 18); note.WrapTextAt = 560; note:SetVisibility(notice and SHOWN or COLLAPSED)
   local by = Text(tree, "made by n1shtyak69", 14)
   column, top = box, box.Slot.VerticalAlignment == 2 and box.Slot.Padding.Top or nil

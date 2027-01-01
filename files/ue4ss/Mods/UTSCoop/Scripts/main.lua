@@ -1,7 +1,7 @@
 -- UTSCoop v0.11.0: co-op core for UNDER the SAND (UE4SS Lua).
 -- Ctrl+F5 = host (saves, then listen server). Ctrl+F9 = join host from config.lua. F6 = UTSCoopProbe.
 -- Bus: server->client PlayerController:ClientMessage, client->server PlayerController:ServerChangeName.
-local VERSION = "0.20.0"
+local VERSION = "0.21.0"
 local PREFIX = "UTS|"
 local CHUNK = 4000           -- base64 chars per message
 local SEND_PER_TICK = 4      -- messages per 100 ms
@@ -12,6 +12,27 @@ local build = require("build") -- v0.16.0: which version of the game this is
 local function L(ru) local other = texts[cfg.Language]; return other and other[ru] or ru end -- v0.10.0: a text for the screen in the language of config.lua
 
 local function P(s) print("[UTSCoop] " .. tostring(s) .. "\n") end
+
+-- v0.21.0: Steam replaces config.lua with every update of the mod. What a player wants otherwise stands in a file of his own, in lines like
+-- those of config.lua: NightLight = 0.2. It is read and not run, and a line that makes no sense is skipped.
+local ownBad = {}            -- the numbers of such lines
+do
+  local f = io.open((os.getenv("LOCALAPPDATA") or "") .. "\\UnderTheSandREDUX\\Saved\\utscoop_config.txt", "rb")
+  local names, strange, n = {}, {}, 0
+  for line in ((f and f:read("a") or ""):gsub("^\239\187\191", "") .. "\n"):gmatch("(.-)\n") do
+    n, line = n + 1, line:gsub("%-%-.*", "")
+    local name, v = line:match("^%s*(%w+)%s*=%s*(.-)%s*,?%s*$")
+    if v == "true" or v == "false" then v = v == "true" else v = v and (tonumber(v) or v:match('^"([^"]*)"$')) end
+    local was = cfg[name]
+    if v ~= nil and was == nil then strange[#strange + 1] = name
+    elseif v ~= nil and (type(v) == type(was) or v == false and name ~= "CoopSlot" and name ~= "ListenMap") then cfg[name] = v; names[#names + 1] = name -- false = off
+    elseif line:find("%S") then ownBad[#ownBad + 1] = n end
+  end
+  if f then
+    f:close()
+    P("own settings: " .. table.concat(names, ", ") .. (#strange > 0 and "; unknown names: " .. table.concat(strange, ", ") or "") .. (#ownBad > 0 and "; cannot read line " .. table.concat(ownBad, ", ") or ""))
+  end
+end
 local function Safe(tag, f, ...)
   local ok, err = pcall(f, ...)
   if not ok then P(tag .. " error: " .. tostring(err)) end
@@ -596,7 +617,7 @@ end
 local HELLO_EVERY = 4       -- seconds
 local WorldSentTo = {}      -- host: PlayerControllers that already got the world
 
-local MISMATCH = L("Разные версии мода: у %s %s, у вас %s. Поставьте обоим одну и ту же.")
+local MISMATCH = L("Разные версии мода: у %s %s, у вас %s.\nУ кого старее: перезапустите Steam и игру. Не помогло: запустите новую установку.")
 local FULL = L("У хоста уже играет другой друг. Мод рассчитан на двоих.")
 local tries = {}            -- host: how often somebody has said HELLO while the friend is here
 local function Heard(pc)    -- host: when the last packet came from him, nil = this UE4SS build cannot tell
@@ -1390,6 +1411,7 @@ if cfg.MainMenu ~= false and DIRECT then -- v0.14.0
     P = P, L = L, GameLoop = GameLoop, LocalPC = LocalPC, ParseAddress = ParseAddress, JoinBy = JoinBy, MAP = cfg.ListenMap:match("[^/]+$"),
     SavedAddress = function() return table.concat(HostAddresses(), " ") end,
     Joining = function() return Try ~= nil or searchFrom ~= nil and os.time() - sentAt < 5 end,
+    OwnBad = #ownBad > 0 and L("В файле utscoop_config.txt не поняты строки: %s. Они пропущены. Пример строки: NightLight = 0.2"):format(table.concat(ownBad, ", ")) or nil,
   })
 end
 

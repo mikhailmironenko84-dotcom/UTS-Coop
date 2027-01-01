@@ -1,4 +1,4 @@
-﻿UTS-Coop 0.20.0: UNDER the SAND for two players. Guide for the HOST
+﻿UTS-Coop 0.21.0: UNDER the SAND for two players. Guide for the HOST
 ===================================================================
 
 HOST is the player whose world is played. FRIEND is the player who joins.
@@ -7,7 +7,8 @@ Any player can be the HOST.
 BEFORE THE FRIEND JOINS
 1. Close the game.
 2. Run 1_INSTALL.bat. It saves a copy of the saves to Documents\UTS-Coop-backup and installs the mod.
-   Wait for the lines "version 0.20.0" and "DONE".
+   Wait for the lines "version 0.21.0" and "DONE".
+   A new version from GitHub: download the new archive and run 1_INSTALL.bat again.
 3. Run HOST_1_firewall_for_VPN.cmd once, also if it was run for an older version: now it lets the connection
    check (ping) in as well. Players can get in only from a VPN and the home network. If it asks about rules that
    block the game, type YES: HOST_3 turns them on again.
@@ -39,6 +40,8 @@ FIRST TEST, AT LEAST 15 MINUTES
 [ ] F1: the list of keys appears. F1 again: it closes, the sign in the upper left corner stays
 [ ] A door along the road (shop, gas station) opened by one player is open for the other, both ways round
 [ ] A thing dropped by one player can be picked up by the other
+[ ] Take hold of a thing and keep it still in the air for 5 seconds: the other player sees it in the air, not on the ground
+[ ] One holds a thing in the air, the other takes hold of it: it follows the hand
 [ ] Drop five things next to each other and move them with another one that you throw or drag, first the HOST, then the FRIEND:
     nothing jumps, and they lie in the same place for both
 [ ] Shop: the thing disappears for both, only the buyer pays
@@ -67,7 +70,7 @@ FIRST TEST, AT LEAST 15 MINUTES
 IF THE FRIEND CANNOT JOIN
 - Is the FRIEND online in Radmin? If not and zapret is used: turn zapret off, connect Radmin,
   turn zapret on again.
-- Online, but cannot join: was HOST_1 run? Was the world opened with "Play together (host)" or Ctrl+F5? Do both have version 0.20.0?
+- Online, but cannot join: was HOST_1 run? Was the world opened with "Play together (host)" or Ctrl+F5? Do both have version 0.21.0?
 - The FRIEND presses "Join a friend" again after half a minute.
 - Radmin does not work at all: both install ZeroTier and join one network, the mod shows the address when the world has loaded.
 - ZeroTier does not work either: HOST_2_without_VPN.cmd. It opens a port to the internet, better only for the address

@@ -27,6 +27,8 @@ local Pinned = {}   -- friend: number -> { collision, physics } from before it w
 local Ours = {}     -- host: number -> the turn until which he is the one who moves it
 local own, me, him = nil, nil, nil -- the own hero, where he and the other one are
 local put = nil     -- { number, time }: what he has put down or drags
+local lifted, drags = "", nil -- v0.21.0: number of what the other one drags, here it hangs where he holds it; what he has been told of the own one
+local LetGoAt = {} -- v0.21.0: number -> the turn in which the other one has let go of it
 local turn, round, role = 0, 0, nil
 local his, mine = "", nil -- number of what the other one holds in his hand (v0.11.0); what he has been told of the own hand
 local count, ready, asked, world, calm = 0, false, false, nil, 0
@@ -134,6 +136,12 @@ local function ByCar(at, reach) -- also by a trailer
   return false
 end
 local function Dragged(i) local g = Alive(own) and own.GrabbedItem; return Alive(g) and Same(g, i) end -- he drags it at this moment
+-- v0.21.0: when somebody sits down at the wheel, the game fastens all that is over the bed, also what one of the two holds there: it drove off out of his hand
+local function OutOfBed(i)
+  if not Parent(i) or i.InHand or Away[No(i)] or i.NowAttachedToSocket:ToString() ~= "None" then return false end
+  i:K2_DetachFromActor(1, 1, 1)
+  return true
+end
 local function Free(no, body) -- on its place: as it was before, what came with the world has no physics
   local mesh = Items[no].StaticMesh
   if Pinned[no] then Hold(Items[no]) else mesh:SetCollisionEnabled(body[1]); mesh:SetSimulatePhysics(body[2]) end
@@ -167,7 +175,7 @@ local function Glide(no, place, hold) -- up to 3 m in 8 passes, 0.4 to 0.5 s in 
   glide.Run(function()
     local l, mesh = i:K2_GetActorLocation(), i.StaticMesh
     local body = g and g.body or Pinned[no] or { mesh:GetCollisionEnabled(), mesh:IsSimulatingPhysics(FName("None")) }
-    Pinned[no] = (hold or Pinned[no] and ByCar(At(place), 600)) and body or nil
+    Pinned[no] = (hold or no == lifted or Pinned[no] and ByCar(At(place), 600)) and body or nil
     local far = Apart(l, At(place))
     if far > 5 ^ 2 and far <= 300 ^ 2 then
       Hold(i)
@@ -175,6 +183,15 @@ local function Glide(no, place, hold) -- up to 3 m in 8 passes, 0.4 to 0.5 s in 
     else Move(i, place); Free(no, body) end
   end)
   if glide.off then Move(i, place); if hold then Hold(i) end end
+end
+local function OnDrag(no) -- he has taken hold of it; "": he has let go
+  local was, body = lifted, Pinned[lifted]
+  lifted = no
+  if no == was then return end
+  LetGoAt[was] = turn
+  if not body then return end
+  Pinned[was] = nil
+  if Alive(Items[was]) and not Parent(Items[was]) then Free(was, body) end
 end
 local function OutOfHand(i, hero) -- lets it go without throwing
   hero = hero or LocalHero()
@@ -278,7 +295,7 @@ local function Forget()
   Items, Away, Held, Selling, Bought, Hot, Told, Queue, Gone, Said, Wheel = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
   Pinned = {}
   count, ready, asked, calm = 0, false, false, 0
-  his, mine = "", nil -- the numbers will be new ones
+  his, mine, drags = "", nil, nil -- the numbers will be new ones
 end
 local function Drop(no) Items[no], Away[no], Held[no], Selling[no], Bought[no], Hot[no], Told[no], Gone[no], Said[no], Wheel[no] = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil end
 
@@ -417,8 +434,16 @@ local function HandsTick()
   if Alive(grabbed) and No(grabbed) then
     local no = No(grabbed)
     Hot[no], put, Pinned[no] = os.time() + 3, { no, os.time() + 3 }, nil
-    if grabbed.StaticMesh:GetCollisionEnabled() == 1 then grabbed.StaticMesh:SetCollisionEnabled(3) end -- it was held, see Look
+    if grabbed.StaticMesh:GetCollisionEnabled() == 1 and grabbed.NowAttachedToSocket:ToString() == "None" then -- it was held, see Look, or a car has just fastened it
+      OutOfBed(grabbed)
+      grabbed.StaticMesh:SetCollisionEnabled(3); grabbed.StaticMesh:SetSimulatePhysics(true)
+      -- v0.21.0: with that the engine makes its body anew, and the hand of the game goes on holding the old one: it fell and did not follow. So the hand takes it once more, as the game does it
+      local hand = hero.PhysicsHandleGrab
+      if hand and hand:IsValid() then hand:GrabComponentAtLocationWithRotation(grabbed.StaticMesh, FName("None"), grabbed:K2_GetActorLocation(), { Pitch = 0, Yaw = hero:K2_GetActorRotation().Yaw, Roll = 0 }) end
+    end
   end
+  local no = Alive(grabbed) and No(grabbed) or ""
+  if no ~= drags then drags = no; Send("DRAG|" .. no) end
 end
 
 -- ---------- things in the bed ----------
@@ -435,7 +460,7 @@ local function Loose(car) -- what lies in the bed or on the trailer and is not f
     if box and box:IsValid() then box:GetOverlappingActors(there, class) end
     for _, e in ipairs(there) do
       local i = e:get()
-      if Alive(i) and No(i) and not Away[No(i)] and not Parent(i) and not i.InHand and not i.IsSelling then out[#out + 1] = i end
+      if Alive(i) and No(i) and not Away[No(i)] and not Parent(i) and not i.InHand and not i.IsSelling and not Dragged(i) and No(i) ~= lifted then out[#out + 1] = i end
     end
   end
   return out
@@ -444,7 +469,8 @@ local function Late(car) -- one of them lies still
   local speed = car:GetVelocity()
   for _, i in ipairs(Loose(car)) do
     local v = i:GetVelocity()
-    if not Hot[No(i)] and (v.X - speed.X) ^ 2 + (v.Y - speed.Y) ^ 2 + (v.Z - speed.Z) ^ 2 < 30 ^ 2 then return true end
+    local since = turn - (LetGoAt[No(i)] or turn) -- v0.21.0: what the friend has just laid in stayed Hot for 10 s, a host who drove off before that lost it on the road
+    if (not Hot[No(i)] or since > 6 and since < 40) and (v.X - speed.X) ^ 2 + (v.Y - speed.Y) ^ 2 + (v.Z - speed.Z) ^ 2 < 30 ^ 2 then return true end
   end
   return false
 end
@@ -453,6 +479,8 @@ end
 local UNLOCK = "/Game/VehicleSystem/DemoAssets/Vehicle_DemoBase.Vehicle_DemoBase_C:UnlockTrunkItems"
 local function OnUnlock(self) -- the game has just let go, nothing has moved yet
   local car, role = self:get(), NetRole()
+  local his = Items[lifted]
+  if Pinned[lifted] and Alive(his) and not Parent(his) then Hold(his) end -- v0.21.0: the car still has it in its list and has just made it solid, it fell here out of the other one's hand
   local who = role ~= "standalone" and Seats.Driver(car)
   if who and who ~= (role == "server" and "host" or "friend") then car:LockTrunkItems() -- the other one is on the way with it
   elseif role == "client" and not who then
@@ -468,7 +496,8 @@ local function BedTick()
     local who, new = Seats.Driver(car), Seats.NewTrailer(car)
     if server and on and who and Late(car) then new = true end
     if who == other then
-      if new or #car.LockedItems == 0 then car:LockTrunkItems(); Fastened[key] = true end
+      -- v0.21.0: also if something is fastened already, as after loading. What had been laid in since then waited for Late, and he drove off without it (run325)
+      if new or not Fastened[key] or #car.LockedItems == 0 then car:LockTrunkItems(); Fastened[key] = true end
       Fastened[key] = Fastened[key] or on
     else
       if new and who then car:LockTrunkItems() end
@@ -924,8 +953,10 @@ local function Tick()
     return
   end
   if role == "server" then WithTick() end
+  local his = Items[lifted]
+  if Alive(his) and OutOfBed(his) then Pinned[lifted] = Pinned[lifted] or { 3, true } end
   if turn % 4 == 0 then BedTick() end
-  if role == "server" and #RemotePCs() == 0 then return end
+  if role == "server" and #RemotePCs() == 0 then OnDrag(""); return end
   HandsTick(); StockTick(); RoundTick(); HoldTick()
   if turn % 4 == 2 and role == "client" then RememberParts() end -- not in one turn with BedTick
 end
@@ -935,7 +966,7 @@ function M.Init(api)
   P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, Placed, Seats, cfg, HookOnce = api.P, api.Safe, api.Send, api.NetRole, api.LocalPC, api.RemotePCs, api.LocalHero, api.Placed, api.Seats, api.cfg, api.HookOnce
   api.On("ITEMS", function() if NetRole() == "server" and cfg.SyncItems ~= false then SendList() end end)
   api.On("LIST", OnList); api.On("BED", OnBed); api.On("LISTED", OnListed); api.On("TAKE", OnTake); api.On("NO", OnNo); api.On("PUT", OnPut)
-  api.On("MOVE", function(rest) OnMove(rest) end); api.On("MINE", function(rest) if NetRole() == "client" then OnMove(rest, true) end end); api.On("GONE", OnGone); api.On("NEW", OnNew); api.On("FITS", OnFits); api.On("OFF", OnOff); api.On("STOCK", OnStock); api.On("STATE", OnState); api.On("HOLD", OnHold)
+  api.On("MOVE", function(rest) OnMove(rest) end); api.On("MINE", function(rest) if NetRole() == "client" then OnMove(rest, true) end end); api.On("GONE", OnGone); api.On("NEW", OnNew); api.On("FITS", OnFits); api.On("OFF", OnOff); api.On("STOCK", OnStock); api.On("STATE", OnState); api.On("HOLD", OnHold); api.On("DRAG", OnDrag)
   api.GameLoop(250, function() Safe("items.tick", Tick) end)
   api.GameLoop(33, function() if next(Glides) then glide.Run() end end)
 end

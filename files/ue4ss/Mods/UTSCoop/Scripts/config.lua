@@ -1,4 +1,5 @@
 -- UTSCoop settings. Friend: HostSteamId is the host's SteamID64 (17 digits).
+-- Steam replaces this file with every update of the mod. Your own values: %LOCALAPPDATA%\UnderTheSandREDUX\Saved\utscoop_config.txt, one in each line, as here: NightLight = 0.2
 return {
   Language = "en",               -- the texts on the screen: "ru" = Russian, "en" = English
   HostSteamId = "",

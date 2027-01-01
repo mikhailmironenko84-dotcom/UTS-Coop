@@ -495,6 +495,37 @@ local function TowTick()
     if car then Together(car, who) end
   end
 end
+-- v0.21.0: where the host's car has stopped, the net pulls the friend's copy to the very place, but as long as it is a body it does not get there. It stood up to 17 cm off and rolled there
+-- on the spot, 7.5 cm/s for each of them, and threw out 6 of 10 things that he let go of over the bed after a ride (run320). Without a body for a moment it gets there. Also while the host waits at the wheel: his word stays until he drives.
+local Rolls = {} -- friend: copy -> where it was at the last look (at), the host's word that it stands (word), how often it was helped since that word (tries), not again before (wait)
+local settle = parts.New("copies settle", function()
+  local me, seen = LocalHero(), {}
+  for _, car in ipairs(me and not Seated and not putting and cfg.CarSync == "plugin" and NetRole() == "client" and FindAllOf("Vehicle_DemoBase_C") or {}) do
+    local l = Alive(car) and Driving[CarKey(car)] ~= "friend" and car.SyncLocation ~= false and car:K2_GetActorLocation()
+    local far = l and sub(l, me:K2_GetActorLocation())
+    if l and dot(far, far) < 1500 ^ 2 then -- farther away idle.lua lets it work less often
+      local id = car:GetAddress()
+      local now = Rolls[id] or { at = V(0, 0, 0), word = 0, tries = 0, wait = 0 }
+      local way, v = sub(l, now.at), car:GetVelocity()
+      now.at = V(l.X, l.Y, l.Z)
+      if dot(way, way) < 1 and v.X ^ 2 + v.Y ^ 2 > 15 ^ 2 then
+        local word = parts.Number(car.RestState, "Timestamp", 0, math.huge)
+        if word ~= now.word then now.word, now.tries = word, 0 end
+        if word ~= 0 and now.tries < 5 and os.time() >= now.wait and parts.Object(car, "VehicleMesh"):IsSimulatingPhysics(FName("None")) then
+          local world = LocalPC():GetFullName()
+          now.tries, now.wait = now.tries + 1, os.time() + 3
+          car:SetPhysics(false)
+          After(300, function() Safe("seats.settle", function() -- whatever has happened meanwhile, but not in another world
+            local pc = LocalPC()
+            if pc and pc:GetFullName() == world and Alive(car) then car:SetPhysics(true) end
+          end) end)
+        end
+      end
+      seen[id] = now
+    end
+  end
+  Rolls = seen
+end, function() Rolls = {} end)
 local function HookStates()
   if statesHooked or cfg.FriendTrailer == false or not StaticFindObject(PLUGIN .. "Server_ReceiveNetState"):IsValid() then return end
   statesHooked = true
@@ -1332,7 +1363,7 @@ function M.Init(api)
   GameLoop(500, function() -- each of them once a second, but in two halves: 5 ms at once are too many for one picture
     second = not second
     if second then Safe("seats.names", NameTick); Safe("seats.shared", SharedTick); Safe("seats.wheels", WheelTick)
-    else Safe("seats.engine", EngineTick); Safe("seats.fit", FitTick) end
+    else Safe("seats.engine", EngineTick); Safe("seats.fit", FitTick); settle.Run() end
   end)
   GameLoop(3000, function() Safe("seats.parts", PartsTick); Safe("seats.hookfix", HookFix); Safe("seats.hookstates", HookStates); Safe("seats.hookhang", HookHang) end)
   RegisterKeyBind(Key.G, function()

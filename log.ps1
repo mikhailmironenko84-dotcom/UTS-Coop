@@ -11,21 +11,21 @@ foreach ($k in 'HKCU:\Software\Valve\Steam', 'HKLM:\SOFTWARE\WOW6432Node\Valve\S
 }
 foreach ($root in @($libs)) {
   $vdf = Join-Path $root 'steamapps\libraryfolders.vdf'
-  if (Test-Path $vdf) {
-    foreach ($m in [regex]::Matches((Get-Content $vdf -Raw), '"path"\s+"([^"]+)"')) { $libs.Add(($m.Groups[1].Value -replace '\\\\', '\')) }
+  if (Test-Path -LiteralPath $vdf) {
+    foreach ($m in [regex]::Matches((Get-Content -LiteralPath $vdf -Raw -Encoding UTF8), '"path"\s+"([^"]+)"')) { $libs.Add(($m.Groups[1].Value -replace '\\\\', '\')) }
   }
 }
 $Win64 = $null
 foreach ($l in ($libs | Select-Object -Unique | Where-Object { Test-Path -LiteralPath $_ })) {
   $c = Join-Path $l $rel
-  if (Test-Path (Join-Path $c 'UnderTheSandREDUX-Win64-Shipping.exe')) { $Win64 = $c; break }
+  if (Test-Path -LiteralPath (Join-Path $c 'UnderTheSandREDUX-Win64-Shipping.exe')) { $Win64 = $c; break }
 }
 while (-not $Win64) {
   Say "The game was not found automatically." Yellow
   Say "Steam -> right-click UNDER the SAND -> Manage -> Browse local files, copy the path from the address bar and paste it here:"
   $in = (Read-Host "Path").Trim('"', ' ')
   foreach ($c in @((Join-Path $in 'UnderTheSandREDUX\Binaries\Win64'), $in)) {
-    if (Test-Path (Join-Path $c 'UnderTheSandREDUX-Win64-Shipping.exe')) { $Win64 = $c; break }
+    if (Test-Path -LiteralPath (Join-Path $c 'UnderTheSandREDUX-Win64-Shipping.exe')) { $Win64 = $c; break }
   }
 }
 $Log = Join-Path $Win64 'ue4ss\UE4SS.log'

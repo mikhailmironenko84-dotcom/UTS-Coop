@@ -4,9 +4,9 @@ A co-op mod that lets **two players** travel through **UNDER the SAND** together
 
 The game itself is made for one player. With the mod one player opens their world and the other one joins it over the internet. From then on both see each other, drive the same car, open the same doors, pick up the same things and shop in the same store.
 
-**[Download UTS-Coop_v0.20.0_EN.zip](download/UTS-Coop_v0.20.0_EN.zip?raw=true)**: the same archive for both players. Version 0.20.0, a test version.
+**[Download UTS-Coop_v0.21.0_EN.zip](download/UTS-Coop_v0.21.0_EN.zip?raw=true)**: the same archive for both players. Version 0.21.0, a test version.
 
-**Update 0.20.0, January 1, 2027.** All keys of the mod on the screen with F1, a passenger seat that is easy to find, things that no longer jump, and a lighter mod: [what is new](#new-in-0200). Both players close the game and run `1_INSTALL.bat` again, also those who are subscribed in the [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3864766777): Steam only downloads the files.
+**Update 0.21.0.** Steam now updates the mod by itself for everybody who is subscribed in the [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3864766777): [what is new](#new-in-0210). If you have 0.20 or older in the game, both players close the game and run the new `1_INSTALL.bat` once more.
 
 Unofficial, not connected with the developer of the game. Both players need their own copy of the game on Steam.
 
@@ -45,7 +45,7 @@ Either player can drive, the other one rides along as a passenger or drives a se
 
 ## Quick start
 
-1. **Both:** close the game, extract the whole archive, run `1_INSTALL.bat`. It makes a copy of the saves first.
+1. **Both:** close the game, extract the whole archive, run `1_INSTALL.bat`. It makes a copy of the saves first. Or subscribe in the Steam Workshop and run `1_INSTALL.bat` there once: after that Steam keeps the mod up to date.
 2. **HOST:** run `HOST_1_firewall_for_VPN.cmd` once, also after an update from an older version.
 3. **Both:** join one Radmin VPN network. `CHECK_NETWORK.cmd` changes nothing and says what is still missing.
 4. **HOST:** in the main menu press **Play together (host)** and choose a world. When it has loaded, the address is on the screen and already copied: paste it into the chat with the FRIEND.
@@ -77,26 +77,34 @@ Step by step: [guide for the HOST](HOST_GUIDE.txt), [guide for the FRIEND](FRIEN
 - The HOST drives into the tunnel to a new biome. The world loads again behind a loading screen and the FRIEND comes back without doing anything.
 - Two cars can go: when the HOST drives in, the FRIEND must sit at the wheel of the second one. Otherwise it goes home to the garage.
 - The game has been updated? The main menu says when the mod has not been tested with that version yet.
-- Something gets in the way? Night, headlights, menu buttons and other parts can be changed or turned off in `config.lua`, see [details](DETAILS.txt).
+- Something gets in the way? Night, headlights, menu buttons and other parts can be changed or turned off in a settings file of your own, which stays when the mod is updated, see [details](DETAILS.txt).
 - The game itself saves the world rarely, so the mod saves it every 15 minutes and keeps the save before as a copy.
 - After a lost connection, a crash or a restart of the HOST's game the mod tries to bring the FRIEND back for up to 15 minutes.
 - `HOST_2_without_VPN.cmd` opens a port to the internet, for the FRIEND's address only or for everybody. Run it only when no VPN works, and `HOST_3_undo.cmd` after playing.
-- Texts in Russian: `Language = "ru"` in `ue4ss/Mods/UTSCoop/Scripts/config.lua`.
+- Texts in Russian: `Language = "ru"` in your own settings, see [details](DETAILS.txt).
 
 ## Known issues
 
 - A long push into the side of the other car with full throttle can turn it over. "Restore the car" in the pause menu helps.
 - Two cars of the same model may swap their drivers in a tunnel. Nothing is lost.
-- A player who holds a thing still in the air: the other one may see it on the ground, for two seconds or until it is let go.
-- You grab a thing and it does not follow your hand: let it go and grab it once more.
+- Load the car while nobody sits at the wheel. Things laid in while somebody sits there may jump out of the bed when the driver gets out.
 - The in-game voice has not been tested. Use Discord or Telegram.
 - The driver cannot get out of a car that lies on its side, as in the game itself. "Restore the car" in the pause menu helps.
 - After an interrupted line of several seconds the car of the other player is put where it really is at once: it jumps on the screen.
-- Version 0.16 was played between two homes for two hours, in two cars. What went wrong there is corrected since version 0.17. Two other players have played a version from the Workshop together, and the changes in 0.20 come from their reports. Version 0.20.0 has been tested only in two copies of the game on one computer with a simulated bad connection, not between two homes yet.
+- Version 0.16 was played between two homes for two hours, in two cars. What went wrong there is corrected since version 0.17. Two other players have played a version from the Workshop together, and the changes in 0.20 come from their reports. Version 0.21.0 has been tested only in two copies of the game on one computer with a simulated bad connection, not between two homes yet.
 
 Something went wrong: leave the game and, without starting it again, run `3_COLLECT_LOG.bat`. The log contains the VPN addresses of the players.
 
-## New in 0.20.0
+## New in 0.21.0
+
+- **Steam updates the mod.** The game now reads the mod from the folder of the Steam Workshop. The installer is needed once, after that a new version comes by itself. From this archive the mod is copied into the game as before.
+- **Your own settings stay.** They stand in a small text file of your own, and no update overwrites it. See [details](DETAILS.txt).
+- **A thing held still in the air** stays in the air for the other player. Before, it could lie on the ground there.
+- **A thing you grab follows your hand**, also when the other player is holding it or the mod has fastened it. Before, it could stay where it was until the other player let it go.
+- **What you lay into the car last** goes along when the FRIEND drives off. Before, it could stay on the road after a world had been loaded.
+- **With different versions** the message says what to do.
+
+## New in 0.20
 
 Players of the Workshop version reported that they could not find the passenger seat, that things jump and that the game is slow. The first five points come from that.
 

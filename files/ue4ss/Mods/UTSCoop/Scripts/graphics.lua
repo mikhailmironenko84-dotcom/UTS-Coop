@@ -76,10 +76,12 @@ end
 function M.Init(a)
   api, reach = a, tonumber(a.cfg.ShadowReach) or 1
   if reach < 1 or reach > 12 then reach = 1 end
-  -- The host's own mod does the same, twice would be 4 times as far. It lies beside this one; the folder in which the game runs is another one
-  local mods = debug.getinfo(1, "S").source:match("^@(.*)[/\\]UTSCoop[/\\]")
-  local other = mods and io.open(mods .. "\\UTSGraphics\\enabled.txt", "rb")
-  if other then other:close(); api.P("graphics: left to the mod UTSGraphics"); return end
+  -- The host's own mod does the same, twice would be 4 times as far. It lies beside this one, or in the game when this one lies in the Workshop (v0.21.0)
+  local beside, game = debug.getinfo(1, "S").source:match("^@(.*)[/\\]UTSCoop[/\\]"), require("build").Folder()
+  for _, mods in pairs({ beside, game and game .. "\\UnderTheSandREDUX\\Binaries\\Win64\\ue4ss\\Mods" }) do
+    local other = io.open(mods .. "\\UTSGraphics\\enabled.txt", "rb")
+    if other then other:close(); api.P("graphics: left to the mod UTSGraphics"); return end
+  end
   api.GameLoop(2000, parts.New("graphics", Work, Back).Run)
 end
 return M

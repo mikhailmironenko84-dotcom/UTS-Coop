@@ -1,11 +1,11 @@
-﻿UTS-Coop 0.20.0: UNDER the SAND for two players. Details
+﻿UTS-Coop 0.21.0: UNDER the SAND for two players. Details
 ========================================================
 
 HOST is the player whose world is played. FRIEND is the player who joins.
 Any player can be the HOST.
 
 THE MAIN THINGS
-- Both players have the same mod version: 0.20.0. Never mix it with an old one (0.5.3): that damages the FRIEND's save.
+- Both players have the same mod version: 0.21.0. Never mix it with an old one (0.5.3): that damages the FRIEND's save.
 - "File 3" in the game menu is used by the mod. The HOST's world is downloaded there on the FRIEND's computer.
   Do not keep an own world in "File 3".
 - The mod does not touch the FRIEND's own worlds in "File 1" and "File 2".
@@ -15,6 +15,9 @@ THE MAIN THINGS
 
 INSTALLATION
 Both players run 1_INSTALL.bat with the game closed. A copy of the saves goes to Documents\UTS-Coop-backup.
+The mod from this archive is copied into the game folder. For a new version both download the new archive and run 1_INSTALL.bat again.
+From the Steam Workshop (since 0.21): subscribe and run 1_INSTALL.bat in the folder of the Workshop item ONCE. After that Steam keeps the
+mod up to date. One player may have the mod from the archive and the other one from the Workshop, when the version is the same.
 
 BEFORE PLAYING, BOTH
 Run CHECK_NETWORK.cmd. It changes nothing, takes up to a minute and says in one line at the end what to do.
@@ -77,7 +80,19 @@ K        smoke a cigarette: standing, walking, at the wheel, as the passenger. O
 N        give money to the player next to you: 1 = 100, 2 = 500, 3 = 1000
 F6       write details to the log when something is wrong
 Better talk over Discord or Telegram.
-Texts of the mod in Russian: in the file ue4ss\Mods\UTSCoop\Scripts\config.lua set Language = "ru".
+Texts of the mod in Russian: write Language = "ru" in your own settings, see below.
+
+YOUR OWN SETTINGS (since 0.21)
+The file config.lua is replaced with every update of the mod. Your own values go into another file, which neither Steam nor the installer
+touches:
+1. Close the game. Press Win+R, paste this line and press Enter:
+     notepad %LOCALAPPDATA%\UnderTheSandREDUX\Saved\utscoop_config.txt
+   Notepad asks whether to create a new file: Yes.
+2. Write one setting in each line, for example:
+     NightLight = 0.2
+     Smoke = false
+3. Save it and start the game. Which settings there are: see TURN OFF PARTS OF THE MOD and the file config.lua.
+A line that the mod does not understand is skipped, and its number is shown in the main menu. Delete a line to get the usual value back.
 
 GESTURES, SMOKING, MONEY, AUTOMATIC SAVE
 - Waving, calling over and thumb up also work while walking and as the passenger. Dances only while standing still. At the wheel only smoking.
@@ -101,15 +116,15 @@ NIGHT, HEADLIGHTS, GRAPHICS
   (~ or F10) and types
     coop night 0.1 0.1
   The first number is the ground, the second one the sky. From 0.02 (almost black) to 1 (as in the game). The mod remembers them.
-- Lamps and lit rooms stand out one and a half times as much at night, without a stronger halo around them. Another number: NightLamps in config.lua of the HOST, 1 = as in the game.
+- Lamps and lit rooms stand out one and a half times as much at night, without a stronger halo around them. Another number: NightLamps in the settings of the HOST, 1 = as in the game.
 - Headlights reach three times as far, about 60 to 70 m. At night they are half as bright near the car, so that a car in front is not burnt white. This works for all
-  cars. Other numbers: HeadlightReach and HeadlightNear in config.lua, 1 = as in the game.
+  cars. Other numbers: HeadlightReach and HeadlightNear in your own settings, 1 = as in the game.
 - At night the instruments of a car are weakly lit, and the panel a little. The light is on while somebody sits in the car, the engine
-  runs or the headlights are on. Another strength: DashLight in config.lua, from 0.1 to 10. Each player has an own one.
+  runs or the headlights are on. Another strength: DashLight in your own settings, from 0.1 to 10. Each player has an own one.
 - If shadows and view distance are at the highest level in the menu of the game, the mod sets the best shadows and saves frames:
   objects are drawn up to the usual distance, and the fog is calculated more coarsely. The eye does not see the difference in the fog.
   The shadows of the sun reach as far as in the game itself. Before 0.20 they reached twice as far, and that cost frames. To get it
-  back: ShadowReach = 2 in config.lua. At lower levels nothing is touched. Off: MaxGraphics = false in config.lua.
+  back: ShadowReach = 2 in your own settings. At lower levels nothing is touched. Off: MaxGraphics = false in your own settings.
 - Cars and wheels that nobody is near work 5 times a second and not in every frame. They stand as before, and when somebody comes or
   drives off, everything is as usual.
 
@@ -132,6 +147,7 @@ SHARED BY BOTH
 - Things: whatever one takes, puts down, throws or uses up, the other one sees. If both grab the same thing, the HOST gets it.
   The places of things near the players are compared four times a second. The FRIEND sees them glide to their place, they do not jump.
   When the FRIEND throws or drags one thing against others, these stay where they come to rest for the FRIEND.
+  A thing that one player holds still in the air hangs in the air for the other one too.
 - Shop and vending machine: a sold thing disappears for both, the buyer pays. The trader looks the same for both.
 - Broken glass in a window hurts only the one who climbs in. Radiation works for each player separately.
 - Car parts: either player can take them off and put them on. A worn wheel jams for both at the same moment, and turns again for both
@@ -184,7 +200,9 @@ who gets this address can see it.
 HOST's firewall blocks it.
 "The host does not answer: ... UDP port 7777 is closed on the host's router": way 3 (without a VPN) is not set up.
 "zapret is running": see WAYS TO CONNECT.
-"Different mod versions": install the same version on both computers.
+"Different mod versions": the one with the older version restarts Steam and the game, then the mod from the Workshop is up to date. A mod from
+the archive: install the new archive. Still the same: run the installer of the new version once more.
+"Lines not understood in the file utscoop_config.txt": correct or delete the lines with these numbers. The others work.
 "You have different versions of the game": the game has been updated on one PC only. Both close it, update it in Steam and join again.
 The mod does not forbid to play, but cars and things may behave differently.
 "The host refused: probably different versions of the game": the game itself does not let another version in. Update it in Steam on both PCs.
@@ -194,8 +212,9 @@ are possible. Copy the folder with the saves before playing and look for a new v
 "Could not join the host. Ctrl+F9: try again": read the reason below this line, fix it, press Ctrl+F9.
 "Connection to the host lost. Going back": do not press anything, wait up to 15 minutes.
 
-KNOWN ISSUES IN 0.20.0
+KNOWN ISSUES IN 0.21.0
 - After an interrupted line of several seconds the car of the other player is put where it really is at once: it jumps on the screen.
+- Load the car while nobody sits at the wheel. Things laid in while somebody sits there may jump out of the bed when the driver gets out.
 - When a wheel is changed while things in the truck bed lie inside each other, one of them may still jump out, as in the game itself.
 - On a bad connection, when the FRIEND drives and the HOST stands in the truck bed, the FRIEND may see the HOST tremble.
 - The in-game voice has not been tested.
@@ -207,11 +226,11 @@ game. Version 0.16: two hours between two homes, in two cars. Cars with a traile
 one player only, lights blinded at night, and each saw himself in front. This is corrected since version 0.17.
 Two other players have played a version from the Workshop together. They could not find the passenger seat, things jumped and the game
 was slow. The changes in 0.20 come from their reports.
-Version 0.20.0 has been tested only in two copies of the game on one computer with a simulated bad connection, not between two homes yet.
+Version 0.21.0 has been tested only in two copies of the game on one computer with a simulated bad connection, not between two homes yet.
 ZeroTier, Tailscale and playing without a VPN have not been tested between two homes.
 
 TURN OFF PARTS OF THE MOD
-If something gets in the way: change its value in the file ue4ss\Mods\UTSCoop\Scripts\config.lua, the SAME on BOTH computers, and start
+If something gets in the way: write one of these lines in utscoop_config.txt, see YOUR OWN SETTINGS, the SAME on BOTH computers, and start
 the game again. The first six may differ between the players.
   HelpKey = false         no sign and no list of the keys. Another key: HelpKey = "F2"
   Hints = false           no hints about the passenger seat
@@ -239,6 +258,7 @@ the game again. The first six may differ between the players.
 
 HOW TO REMOVE THE MOD
 1. Close the game and run 2_UNINSTALL.bat. The mod has not changed any files of the game itself.
+   A mod from the Workshop: run 2_UNINSTALL.bat first, then unsubscribe. Otherwise its loader UE4SS and network settings stay in the game.
    Its small files utscoop_*.txt stay in %LOCALAPPDATA%\UnderTheSandREDUX\Saved, they can be deleted.
 2. The FRIEND's own world is intact: load "File 1" or "File 2" as before.
 3. If the FRIEND had an own world in "File 3": in the folder %LOCALAPPDATA%\UnderTheSandREDUX\Saved\SaveGames

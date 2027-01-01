@@ -63,8 +63,10 @@ return {
       "The host is going back home. Loading the world.",
     ["Мир хоста пришёл повреждённым. Ctrl+F9: ещё раз."] =
       "The host's world arrived damaged. Ctrl+F9: try again.",
-    ["Разные версии мода: у %s %s, у вас %s. Поставьте обоим одну и ту же."] =
-      "Different mod versions: %s has %s, you have %s. Install the same one for both players.",
+    ["Разные версии мода: у %s %s, у вас %s.\nУ кого старее: перезапустите Steam и игру. Не помогло: запустите новую установку."] =
+      "Different mod versions: %s has %s, you have %s.\nThe older one: restart Steam and the game. Still the same: run the new installer.",
+    ["В файле utscoop_config.txt не поняты строки: %s. Они пропущены. Пример строки: NightLight = 0.2"] =
+      "Lines not understood in the file utscoop_config.txt: %s. They are skipped. Example of a line: NightLight = 0.2",
     ["У хоста уже играет другой друг. Мод рассчитан на двоих."] =
       "The host already plays with another friend. The mod is made for two.",
     ["друга"] =

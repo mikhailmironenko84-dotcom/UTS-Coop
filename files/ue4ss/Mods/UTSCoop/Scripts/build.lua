@@ -4,9 +4,11 @@ local TESTED = { b = "27473603", p = "1903992321" } -- this version of the mod w
 local P, L
 local mine, other, told = "?", nil, nil -- "b:<build>", "p:<size>", "?" = cannot be read; told: the number of the other PC he has been warned about
 
+function M.Folder() -- of the game, nil: unknown. v0.21.0: the mod may lie in the folder of the Steam Workshop, but package.path of every mod names the folder of the exe and Mods in the game
+  return (package.path .. ";" .. debug.getinfo(1, "S").source):match("@?([^;]*)[/\\]UnderTheSandREDUX[/\\]Binaries[/\\]Win64[/\\]")
+end
 local function Read() -- an error means that it cannot be read
-  -- the folder in which the game runs is another one, the mod knows only where it lies itself
-  local game = debug.getinfo(1, "S").source:match("^@(.*)[/\\]UnderTheSandREDUX[/\\]Binaries[/\\]Win64[/\\]")
+  local game = M.Folder()
   local f = io.open(game .. "\\..\\..\\appmanifest_1062960.acf", "rb")
   local number = f and (f:read("a") or ""):match('"buildid"%s+"(%d+)"')
   if f then f:close() end
