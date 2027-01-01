@@ -22,7 +22,7 @@ return {
   HeadlightReach = 3,            -- v0.13.0: the headlights reach so many times as far; 1 = as in the game
   HeadlightNear = 0.5,           -- v0.17.0: how bright they are close to the car at night, 0.1 to 1; 1 = as in the game, but then what stands 20 m away is burnt white
   MaxGraphics = true,            -- v0.13.0: better shadows and fog, only at the highest quality level of the menu
-  ShadowReach = 2.0,             -- v0.13.0: the shadows of the sun reach so many times as far, with MaxGraphics
+  ShadowReach = 1,               -- v0.13.0: the shadows of the sun reach so many times as far, with MaxGraphics. v0.20.0: 1 = as in the game; 2 looks better and costs pictures
   SleepIdle = true,              -- v0.15.0: cars and wheels that nobody is near work 5 times a second
   DashLight = 1,                 -- v0.15.1: weak lamps on the instruments of a car at night, 0.1 to 10 times as strong; false = off
   LiveParts = true,              -- the friend sees at once what the host puts on a car or takes off
@@ -31,7 +31,9 @@ return {
   AutoSaveMinutes = 15,          -- v0.19.0: host: the world is saved by itself every so many minutes while the server is open; false = only the game saves
   GiveMoney = "N",               -- v0.19.0: the key to give the other one money, then 1, 2 or 3; false = off
   Gestures = "B",                -- v0.19.0: the key for waving, thumb up, dances, then a digit; false = off
-  Smoke = "K",                   -- v0.19.0: the key for a cigarette, once more = enough; false = off
+  Smoke = "K",                   -- v0.19.0: the key for a cigarette, once more = enough; false = off. v0.19.1: at the wheel and beside the driver too
+  Hints = true,                  -- v0.20.0: the player reads on the screen that there is a second seat and how to sit down there and get out; false = off
+  HelpKey = "F1",                -- v0.20.0: the sign in the corner: this key opens the list of the keys of the mod and closes it; false = no sign
   SyncItems = true,              -- things, shop shelves and vending machines are the same for both
   CarSync = "plugin",            -- "plugin" = vehicle plugin netcode (needed for friend driving), "engine" = UE movement replication
 }

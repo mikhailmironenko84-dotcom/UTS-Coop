@@ -18,6 +18,16 @@ local Queue = {}    -- things still to be looked at in this round
 local Gone = {}     -- number -> not found once
 local Said = {}     -- number -> how often the host has told the friend who has it: "TAKE", "PUT", "NO"
 local Wheel = {}    -- number -> it is a wheel. To ask every thing for its class each round takes too long
+-- v0.20.0: things near a player are looked at in every pass, and what moves goes smoothly to its new place
+local parts = require("parts")
+local Near = {}     -- number -> it is near one of the two or has just moved; false: not any more, it still stands in Line
+local Line = {}     -- their numbers, in the order in which they are looked at
+local Glides = {}   -- number -> { from, to, n, body }, on its way to where the other PC has it
+local Pinned = {}   -- friend: number -> { collision, physics } from before it was held in its place
+local Ours = {}     -- host: number -> the turn until which he is the one who moves it
+local own, me, him = nil, nil, nil -- the own hero, where he and the other one are
+local put = nil     -- { number, time }: what he has put down or drags
+local turn, round, role = 0, 0, nil
 local his, mine = "", nil -- number of what the other one holds in his hand (v0.11.0); what he has been told of the own hand
 local count, ready, asked, world, calm = 0, false, false, nil, 0
 
@@ -29,8 +39,8 @@ local function Class(i) return i:GetClass():GetFullName():match("%S+$") end
 local function Parent(i) local p = i:GetAttachParentActor(); return p and p:IsValid() and p or nil end
 local function IsPart(i) return Parent(i) and not i.InHand and i.NowAttachedToSocket:ToString() ~= "None" end -- not just riding in the bed
 local function Same(a, b) return a:GetAddress() == b:GetAddress() end
-local function Place(i)
-  local l, r = i:K2_GetActorLocation(), i:K2_GetActorRotation()
+local function Place(i, l)
+  local l, r = l or i:K2_GetActorLocation(), i:K2_GetActorRotation()
   return string.format("%.0f,%.0f,%.0f,%.0f,%.0f,%.0f", l.X, l.Y, l.Z, r.Pitch, r.Yaw, r.Roll)
 end
 local function Numbers(s) local t = {}; for n in s:gmatch("[^,]+") do t[#t + 1] = tonumber(n) end; return t end
@@ -39,10 +49,9 @@ local function Far(a, b) -- squared, cm
   return (a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2
 end
 local function IsWheel(i) return Class(i):find("WheelBody", 1, true) ~= nil end -- the only kind of thing that carries another one
-local function Off(i, place) -- how far it is from there, squared, cm
-  local l, x, y, z = i:K2_GetActorLocation(), place:match("^([^,]+),([^,]+),([^,]+)")
-  return (l.X - x) ^ 2 + (l.Y - y) ^ 2 + (l.Z - z) ^ 2
-end
+local function At(place) local x, y, z = place:match("^([^,]+),([^,]+),([^,]+)"); return V(tonumber(x), tonumber(y), tonumber(z)) end
+local function Spot(a) local l = a:K2_GetActorLocation(); return V(l.X, l.Y, l.Z) end
+local function Apart(a, b) return (a.X - b.X) ^ 2 + (a.Y - b.Y) ^ 2 + (a.Z - b.Z) ^ 2 end -- squared, cm
 local function Condition(i, wheel)
   if wheel == nil then wheel = IsWheel(i) end
   local t = {}
@@ -85,7 +94,8 @@ local function Tell(head, no, rest)
 end
 local function TellPut(no, speed)
   Told[no] = { Place(Items[no]), Condition(Items[no]) }
-  Hot[no] = os.time() + 3
+  Hot[no], put = os.time() + 3, { no, os.time() + 3 }
+  Pinned[no] = nil
   Tell("PUT", no, Told[no][1] .. "|" .. (speed or "0,0,0") .. "|" .. Told[no][2])
 end
 local function SendAll(head, all) -- as many in one message as the line carries
@@ -108,8 +118,63 @@ local function Solid(i, on)
   end
 end
 local function Move(i, place)
-  local t = Numbers(place)
+  local t = type(place) == "table" and place or Numbers(place)
   i:K2_SetActorLocationAndRotation(V(t[1], t[2], t[3]), { Pitch = t[4], Yaw = t[5], Roll = t[6] }, false, {}, true)
+end
+local function Hold(i) i.StaticMesh:SetSimulatePhysics(false); i.StaticMesh:SetCollisionEnabled(1) end -- where it is, as the game holds things in the bed of a car
+local cars = {} -- where they stood in that turn
+local function ByCar(at, reach) -- also by a trailer
+  if cars.turn ~= turn then
+    cars = { turn = turn }
+    for _, class in ipairs({ "Vehicle_DemoBase_C", "Vehicle_Demo_TrailerBase_C" }) do
+      for _, car in ipairs(FindAllOf(class) or {}) do if car:IsValid() then cars[#cars + 1] = Spot(car) end end
+    end
+  end
+  for _, l in ipairs(cars) do if Apart(l, at) < reach ^ 2 then return true end end
+  return false
+end
+local function Dragged(i) local g = Alive(own) and own.GrabbedItem; return Alive(g) and Same(g, i) end -- he drags it at this moment
+local function Free(no, body) -- on its place: as it was before, what came with the world has no physics
+  local mesh = Items[no].StaticMesh
+  if Pinned[no] then Hold(Items[no]) else mesh:SetCollisionEnabled(body[1]); mesh:SetSimulatePhysics(body[2]) end
+end
+local function GlideTick()
+  for no, g in pairs(Glides) do
+    local i = Items[no]
+    if not Alive(i) or i.IsSelling or Parent(i) or Dragged(i) then Glides[no] = nil -- somebody has it now, or a car
+    else
+      g.n = g.n + 1
+      local now = {}
+      for k = 1, 6 do
+        local way = g.to[k] - g.from[k]
+        if k > 3 then way = (way + 180) % 360 - 180 end -- turns the shorter way
+        now[k] = g.from[k] + way * g.n / 8
+      end
+      Move(i, g.n == 8 and g.to or now)
+      if g.n == 8 then Glides[no] = nil; Free(no, g.body) end
+    end
+  end
+end
+local glide = parts.New("things glide", GlideTick, function()
+  local all = Glides
+  Glides = {}
+  for no, g in pairs(all) do if Alive(Items[no]) then Move(Items[no], g.to); Free(no, g.body) end end
+end)
+local function Glide(no, place, hold) -- up to 3 m in 8 passes, 0.4 to 0.5 s in the game, further at once. hold: it must not come off again
+  local i, g = Items[no], Glides[no]
+  if Dragged(i) then return end -- without physics it would no longer follow his hand
+  Glides[no] = nil
+  glide.Run(function()
+    local l, mesh = i:K2_GetActorLocation(), i.StaticMesh
+    local body = g and g.body or Pinned[no] or { mesh:GetCollisionEnabled(), mesh:IsSimulatingPhysics(FName("None")) }
+    Pinned[no] = (hold or Pinned[no] and ByCar(At(place), 600)) and body or nil
+    local far = Apart(l, At(place))
+    if far > 5 ^ 2 and far <= 300 ^ 2 then
+      Hold(i)
+      Glides[no] = { from = Numbers(Place(i, l)), to = Numbers(place), n = 0, body = body }
+    else Move(i, place); Free(no, body) end
+  end)
+  if glide.off then Move(i, place); if hold then Hold(i) end end
 end
 local function OutOfHand(i, hero) -- lets it go without throwing
   hero = hero or LocalHero()
@@ -188,7 +253,7 @@ local function GiveAway(no) -- the other player has it now
   if i.InHand then OutOfHand(i) end
   Solid(i, false)
   if NetRole() == "server" and not Away[no] then TakeOver(i) end
-  Away[no], Held[no], Hot[no], Selling[no] = true, nil, nil, nil
+  Away[no], Held[no], Hot[no], Selling[no], Glides[no], Pinned[no] = true, nil, nil, nil, nil, nil
 end
 local function Create(class, place, condition)
   local kind = StaticFindObject(class)
@@ -211,6 +276,7 @@ local function Register(i, no) i.ObjectId = no; Wheel[no] = IsWheel(i); Items[no
 local function NewNo() count = count + 1; return (NetRole() == "server" and "h" or "f") .. count end
 local function Forget()
   Items, Away, Held, Selling, Bought, Hot, Told, Queue, Gone, Said, Wheel = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+  Pinned = {}
   count, ready, asked, calm = 0, false, false, 0
   his, mine = "", nil -- the numbers will be new ones
 end
@@ -317,6 +383,7 @@ end
 local function HandsTick()
   local now, hero = InHands()
   local held = {}
+  own, me = hero, hero and Spot(hero)
   for _, i in ipairs(now) do
     local no = No(i)
     if not no then
@@ -348,7 +415,8 @@ local function HandsTick()
   Held = held
   local grabbed = hero and hero.GrabbedItem
   if Alive(grabbed) and No(grabbed) then
-    Hot[No(grabbed)] = os.time() + 3
+    local no = No(grabbed)
+    Hot[no], put, Pinned[no] = os.time() + 3, { no, os.time() + 3 }, nil
     if grabbed.StaticMesh:GetCollisionEnabled() == 1 then grabbed.StaticMesh:SetCollisionEnabled(3) end -- it was held, see Look
   end
 end
@@ -383,14 +451,13 @@ end
 -- v0.17.0: with every wheel or tire that is changed, also one that bursts on the way, the game fastens the load and lets it go 0.2 s later, unless the player of this PC sits in that car.
 -- The copy of a car that stands is pinned to its place by the net but its body never rests: what is let go rides along the bed as on a belt, the upper things jump out (first real game, 29.12.2026)
 local UNLOCK = "/Game/VehicleSystem/DemoAssets/Vehicle_DemoBase.Vehicle_DemoBase_C:UnlockTrunkItems"
-local function Hold(i) i.StaticMesh:SetSimulatePhysics(false); i.StaticMesh:SetCollisionEnabled(1) end -- where it is, as the game holds things in the bed of a car
 local function OnUnlock(self) -- the game has just let go, nothing has moved yet
   local car, role = self:get(), NetRole()
   local who = role ~= "standalone" and Seats.Driver(car)
   if who and who ~= (role == "server" and "host" or "friend") then car:LockTrunkItems() -- the other one is on the way with it
   elseif role == "client" and not who then
     local v = car:GetVelocity()
-    if v.X ^ 2 + v.Y ^ 2 < 100 ^ 2 then for _, i in ipairs(Loose(car)) do Hold(i) end end
+    if v.X ^ 2 + v.Y ^ 2 < 100 ^ 2 then for _, i in ipairs(Loose(car)) do Hold(i); Pinned[No(i)] = { 3, true } end end
   end
 end
 local function BedTick()
@@ -443,34 +510,74 @@ local function OnBed(rest)
 end
 
 -- ---------- the round ----------
-local moves = {}
-local function Look(i, soon) -- has it moved or changed since both PCs knew it?
+local moves, ours = {}, {} -- ours: moved by the host himself, his word counts whatever the friend does with it
+local function Word(no) return no .. "|" .. Told[no][1] .. "|" .. Told[no][2] end
+local function Watch(no)
+  if Near[no] == nil then Line[#Line + 1] = no end
+  Near[no] = true
+end
+local function ByMe(l, from) -- a hero walks through things (measured in the game): only what he has just put down or drags pushes another one
+  local i = put and os.time() <= put[2] and Items[put[1]]
+  local at = Alive(i) and i:K2_GetActorLocation()
+  return at and math.min(Apart(l, at), Apart(At(from), at)) < 100 ^ 2
+end
+-- The friend moves things for both too, but not by a car: his copy of it stands an inch lower and pushes them about by itself
+local function Pushed(l, from) return ByMe(l, from) and not ByCar(l, 400) and not ByCar(At(from), 400) end
+local function Look(i, soon, at) -- at: where it is, NearTick has asked already. Has it moved or changed since both PCs knew it?
   local no = No(i)
-  if not no or Held[no] or i.InHand or i.IsSelling or not Told[no] then return end
+  if not no or Held[no] or Glides[no] or i.InHand or i.IsSelling or not Told[no] then return end
   if Away[no] then -- it was in the bed when he took it: after the ride the game makes it solid again
     if i.StaticMesh:GetCollisionEnabled() ~= 0 then Solid(i, false) end
     return
   end
+  if Near[no] then Near[no] = false end -- until it proves to be near
+  local client = role == "client"
   if Parent(i) then -- rides in the bed; the host says afterwards where it is
-    Told[no] = NetRole() == "server" and { "0,0,0,0,0,0", "" } or { nil, Condition(i, Wheel[no]) }
+    Told[no] = client and { nil, Condition(i, Wheel[no]) } or { "0,0,0,0,0,0", "" }
     return
   end
   -- the game shows only the chosen thing in the hands, and dropped in the middle of a change it stays invisible for ever
   if i.bHidden then Solid(i, true); P("items: " .. no .. " lay there invisible, shown") end
-  if not Told[no][1] then Told[no][1] = Place(i); return end -- it has just come off the bed, the host will say where it is
-  local far, condition = Off(i, Told[no][1]), Condition(i, Wheel[no])
-  if NetRole() == "client" and not soon then
-    if far > 30 ^ 2 then -- moved here only: back to where the host has it, and held there.
-      Move(i, Told[no][1]) -- a car that stands an inch lower here would throw it out again and again
-      Hold(i)
+  local l, was = at or i:K2_GetActorLocation(), Told[no]
+  if me and Apart(l, me) < 2500 ^ 2 or him and Apart(l, him) < 2500 ^ 2 then Watch(no) end
+  if not was[1] then was[1] = Place(i); return end -- it has just come off the bed, the host will say where it is
+  local far = Apart(l, At(was[1]))
+  if far > (client and 30 or 5) ^ 2 then Watch(no) end
+  local condition = (soon or not at and (Near[no] or round % 4 == 0)) and Condition(i, Wheel[no]) or was[2] -- the dearest part of a look, and far from both nobody pours from it
+  if client and not soon and far > 30 ^ 2 and Pushed(l, was[1]) then Hot[no] = os.time() + 3 end
+  if client and not Hot[no] then
+    if far <= 30 ^ 2 then was.since = nil
+    else -- moved here only: back to where the host has it, unless his word about it comes within a second
+      was.since = was.since or turn
+      if turn - was.since >= 4 then
+        was.since, was.back = nil, (was.back or 0) + 1
+        local to = At(was[1])
+        local fell = Apart(V(l.X, l.Y, to.Z), to) < 30 ^ 2 -- straight down: the host holds it still in the air
+        Glide(no, was[1], fell or was.back > 1 or ByCar(l, 600) or ByCar(At(was[1]), 600)) -- a car that stands an inch lower here would throw it out again and again
+      end
     end
-    if condition ~= Told[no][2] then Told[no][2] = condition; Send("STATE|" .. no .. "|" .. condition) end -- he has poured from it
+    if condition ~= was[2] then was[2] = condition; Send("STATE|" .. no .. "|" .. condition) end -- he has poured from it
     return
   end
-  if far > 5 ^ 2 or condition ~= Told[no][2] then
-    Told[no] = { Place(i), condition }
-    moves[#moves + 1] = no .. "|" .. Told[no][1] .. "|" .. condition
+  if far > 5 ^ 2 or condition ~= was[2] then
+    Told[no] = { Place(i, l), condition }
+    if not client and far > 5 ^ 2 and ByMe(l, was[1]) then Ours[no] = turn + 4 end
+    local out = not client and turn < (Ours[no] or 0) and ours or moves
+    out[#out + 1] = Word(no)
   end
+end
+local function NearTick() -- only where they are, that is cheap. Not more than 16: so all this costs no more than before v0.20.0
+  local moving = {}
+  for _ = 1, math.min(#Line, 16) do
+    local no = table.remove(Line, 1)
+    local i, told = Items[no], Told[no]
+    if not Near[no] or not Alive(i) then Near[no] = nil
+    else
+      local at = not (Hot[no] or Glides[no] or Held[no] or Away[no]) and told and told[1] and i:K2_GetActorLocation()
+      if at and Apart(at, At(told[1])) > (role == "client" and 30 or 5) ^ 2 then Look(i, false, at); moving[#moving + 1] = no else Line[#Line + 1] = no end
+    end
+  end
+  for _, no in ipairs(moving) do table.insert(Line, 1, no) end -- first again in the next pass
 end
 local function RoundTick()
   for no, till in pairs(Hot) do
@@ -483,7 +590,9 @@ local function RoundTick()
       end
     else Look(i, true) end
   end
+  NearTick()
   if #Queue == 0 then
+    round = round + 1
     for no, i in pairs(Items) do -- used up or taken apart without going through the hands
       if Alive(i) then Gone[no] = nil
       elseif Gone[no] then Drop(no); Send("GONE|" .. no)
@@ -498,7 +607,7 @@ local function RoundTick()
       elseif not Parent(i) and not i.InHand and (NetRole() == "server" or FromMachine(i)) then Introduce(i, false) end
     end
   end end
-  SendAll("MOVE|", moves); moves = {}
+  SendAll("MOVE|", moves); SendAll("MINE|", ours); moves, ours = {}, {}
 end
 local rode = false
 local function WithTick() -- host: the friend's things sit on him; the friend is gone: they are laid down as soon as he stands on his feet
@@ -560,6 +669,7 @@ local function Picture(k, body, fig, mesh)
 end
 local function ShowHis()
   local i, hero = Items[his], Seats.OtherHero()
+  him = hero and Spot(hero)
   local body = Alive(i) and hero and require("players").Body(hero)
   local burns = body and Told[his][2]:find("Burns=1", 1, true)
   local want = body and his .. body:GetFullName() .. (burns and " burns" or "") or ""
@@ -712,17 +822,27 @@ local function OnPut(rest)
   local v = Numbers(speed)
   i.StaticMesh:SetPhysicsLinearVelocity(V(v[1], v[2], v[3]), false, FName("None"))
   Told[no] = { place, condition }
+  Watch(no)
   if NetRole() == "server" then Hot[no] = os.time() + 5 end -- where it comes to rest is the host's word, and it comes when the friend listens again
 end
-local function OnMove(rest)
+local function OnMove(rest, firm) -- firm: the host himself moves it
+  local server = NetRole() == "server"
   for no, place, condition in rest:gmatch("([^|;]+)|([^|;]+)|([^|;]*)") do
     local i = Items[no]
-    local free = ready and Alive(i) and not Held[no] and not Away[no] and not (NetRole() == "client" and Hot[no])
-    if free and NetRole() == "client" and Parent(i) and not i.InHand and not IsPart(i) then i:K2_DetachFromActor(1, 1, 1) end -- fastened in the bed only here
+    if firm then Hot[no] = nil end
+    local free = ready and Alive(i) and not Held[no] and not Away[no] and not (not server and Hot[no])
+    if free and not server and Parent(i) and not i.InHand and not IsPart(i) then i:K2_DetachFromActor(1, 1, 1); Pinned[no] = { 3, true } end -- fastened in the bed only here
     if free and not Parent(i) then
-      Move(i, place); SetCondition(i, condition)
-      Told[no] = { place, condition }
-      if NetRole() == "server" then Hot[no] = os.time() + 5 end
+      if server and turn < (Ours[no] or 0) then -- both push it: his word counts
+        SetCondition(i, condition)
+        Told[no] = { Place(i), Condition(i) }
+        ours[#ours + 1] = Word(no)
+      else
+        Glide(no, place); SetCondition(i, condition)
+        Told[no] = { place, condition }
+        Watch(no)
+        if server then Hot[no] = os.time() + 5 end
+      end
     end
   end
 end
@@ -786,10 +906,10 @@ local function OnOff(rest) -- host: the friend has taken it off a car or a wheel
   Register(i, no); GiveAway(no)
 end
 
-local turn = 0
 local function Tick()
   if cfg.SyncItems == false then return end
-  local role, pc = NetRole(), LocalPC()
+  local pc = LocalPC()
+  role = NetRole()
   if role == "standalone" or not pc then return end
   if pc:GetFullName() ~= world then world = pc:GetFullName(); M.Forget(); return end
   if role == "client" and not asked then
@@ -815,8 +935,9 @@ function M.Init(api)
   P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, Placed, Seats, cfg, HookOnce = api.P, api.Safe, api.Send, api.NetRole, api.LocalPC, api.RemotePCs, api.LocalHero, api.Placed, api.Seats, api.cfg, api.HookOnce
   api.On("ITEMS", function() if NetRole() == "server" and cfg.SyncItems ~= false then SendList() end end)
   api.On("LIST", OnList); api.On("BED", OnBed); api.On("LISTED", OnListed); api.On("TAKE", OnTake); api.On("NO", OnNo); api.On("PUT", OnPut)
-  api.On("MOVE", OnMove); api.On("GONE", OnGone); api.On("NEW", OnNew); api.On("FITS", OnFits); api.On("OFF", OnOff); api.On("STOCK", OnStock); api.On("STATE", OnState); api.On("HOLD", OnHold)
+  api.On("MOVE", function(rest) OnMove(rest) end); api.On("MINE", function(rest) if NetRole() == "client" then OnMove(rest, true) end end); api.On("GONE", OnGone); api.On("NEW", OnNew); api.On("FITS", OnFits); api.On("OFF", OnOff); api.On("STOCK", OnStock); api.On("STATE", OnState); api.On("HOLD", OnHold)
   api.GameLoop(250, function() Safe("items.tick", Tick) end)
+  api.GameLoop(33, function() if next(Glides) then glide.Run() end end)
 end
 
 return M

@@ -1,16 +1,16 @@
-﻿UTS-Coop 0.19.0: UNDER the SAND for two players. Guide for the FRIEND
+﻿UTS-Coop 0.20.0: UNDER the SAND for two players. Guide for the FRIEND
 =====================================================================
 
 HOST is the player whose world is played. FRIEND is the player who joins.
 Any player can be the HOST.
-Both need the same mod version: 0.19.0. The installer replaces an older one.
+Both need the same mod version: 0.20.0. The installer replaces an older one.
 
 1. INSTALL (once, 2 minutes)
    1) Close the game.
    2) Extract the WHOLE archive to a normal folder, for example on the desktop.
    3) Run 1_INSTALL.bat. It finds the game, saves a copy of the saves to
       Documents\UTS-Coop-backup and installs the mod.
-   4) Wait for the lines "version 0.19.0" and "DONE".
+   4) Wait for the lines "version 0.20.0" and "DONE".
    Blue Windows screen: "More info", then "Run anyway".
    If an antivirus complains about dwmapi.dll: this is the loader of the UE4SS mod system.
    Restore the file from quarantine and run the installer again.
@@ -34,13 +34,18 @@ Both need the same mod version: 0.19.0. The installer replaces an older one.
    No buttons in the menu: press F10 (or ~), type coop 26.1.2.3 with the HOST's address and press Enter.
 
 4. KEYS
-   G         take the passenger seat of the nearest car, or leave it
-   C         as the passenger too: look at the car from outside, and back
+   F1        show the list of all keys of the mod, F1 again closes it
+   G         next to a car: take the passenger seat. G again: get out
+   E         the same seat, with an empty hand: look at the car and press E. It works when the HOST is at the wheel
+             or when you stand at the right side of the car
+   C         as the passenger or with a cigarette: look from outside, and back
    B         gestures and dances: a list appears, press a digit
-   K         smoke a cigarette, once more = enough
+   K         smoke a cigarette, also at the wheel. Once more = enough
    N         give money to the player next to you: 1 = 100, 2 = 500, 3 = 1000
    Ctrl+F9   join the HOST again (from the main menu)
    F6        write details to the log when something is wrong
+   The sign "F1: keys of the mod" stays in the upper left corner while you play.
+   Near a car a hint on the screen shows the key for the passenger seat.
    The driver's seat works as usual, either player can drive.
    Talk over Discord or Telegram.
 

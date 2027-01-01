@@ -1,11 +1,11 @@
-﻿UTS-Coop 0.19.0: UNDER the SAND for two players. Details
+﻿UTS-Coop 0.20.0: UNDER the SAND for two players. Details
 ========================================================
 
 HOST is the player whose world is played. FRIEND is the player who joins.
 Any player can be the HOST.
 
 THE MAIN THINGS
-- Both players have the same mod version: 0.19.0. Never mix it with an old one (0.5.3): that damages the FRIEND's save.
+- Both players have the same mod version: 0.20.0. Never mix it with an old one (0.5.3): that damages the FRIEND's save.
 - "File 3" in the game menu is used by the mod. The HOST's world is downloaded there on the FRIEND's computer.
   Do not keep an own world in "File 3".
 - The mod does not touch the FRIEND's own worlds in "File 1" and "File 2".
@@ -48,7 +48,7 @@ otherwise after about a minute.
 
 WAYS TO CONNECT, IN THIS ORDER
 1) Radmin VPN. Both are in one Radmin network, the HOST's address starts with 26. This has been played with:
-   two countries, 47 minutes.
+   two countries, almost two hours.
 2) ZeroTier, if Radmin does not connect. Both are in one ZeroTier network, the mod shows the address after Ctrl+F5.
 3) Without a VPN, by a direct address. The HOST runs HOST_2_without_VPN.cmd. It asks for the FRIEND's address on the
    internet: the FRIEND opens 2ip.ru with the VPN off and sends the address, then the port is open only for the FRIEND.
@@ -65,18 +65,28 @@ MENU AND KEYS
 "Play together (host)" and "Join a friend": in the main menu of the game
 Ctrl+F5  HOST: open the game for the FRIEND when the world is already loaded
 Ctrl+F9  FRIEND: join again
-G        take the passenger seat of the nearest car, or leave it
-C        as the passenger too: look at the car from outside and back, as the driver does. The mouse wheel moves nearer and farther
+F1       show the list of all keys of the mod, F1 again closes it. The sign "F1: keys of the mod" stays in the upper left corner while
+         you play. It is hidden together with the display of the game (F7)
+G        next to a car: take the passenger seat. G again: get out. No car near: the mod says so
+E        the same seat, with an empty hand: look at the car and press E. It works when the other player is at the wheel or when you
+         stand at the right side of the car. A hint on the screen shows the key: E, or G when you hold a thing
+C        as the passenger too: look at the car from outside and back, as the driver does. The mouse wheel moves nearer and farther.
+         On foot with a cigarette too
 B        gestures and dances: a list appears, then a digit. 1 wave, 2 come here, 3 thumb up, 4 disco, 5 twist, 6 squat dance
-K        smoke a cigarette, once more = enough
+K        smoke a cigarette: standing, walking, at the wheel, as the passenger. Once more = enough
 N        give money to the player next to you: 1 = 100, 2 = 500, 3 = 1000
 F6       write details to the log when something is wrong
 Better talk over Discord or Telegram.
 Texts of the mod in Russian: in the file ue4ss\Mods\UTSCoop\Scripts\config.lua set Language = "ru".
 
 GESTURES, SMOKING, MONEY, AUTOMATIC SAVE
-- Waving, calling over and thumb up also work while walking and as the passenger. Dances only while standing still, nothing at the wheel.
-- While you dance, or smoke standing still, you see yourself from outside and the mouse turns the camera. Walk on and the dance is over.
+- Waving, calling over and thumb up also work while walking and as the passenger. Dances only while standing still. At the wheel only smoking.
+- While you wave, call over or show a thumb up you see yourself from the front (close to a wall: from behind), then through your own eyes again.
+- While you dance you see yourself from outside and the mouse turns the camera. Walk on and the dance is over.
+- While you smoke you see your hand with the cigarette through your own eyes, C shows you from outside. A driver smokes with the left hand,
+  steering is not affected. Get in, get out or change the seat: the cigarette stays. K, death, sleep and a tunnel end it.
+  While somebody smokes in a car, and 5 seconds longer, the smoke of its tires moves along with the car, and at night it is darker.
+- With a thing in the right hand the left one waves and smokes.
 - Money: not farther than 5 metres from each other, and not more than you have. If the line breaks, the sum is neither lost nor doubled.
 - While the game is open for the FRIEND, the world of the HOST is saved every 15 minutes, both see "World saved.". The mod waits while
   the HOST falls, dies or sleeps, or the FRIEND is still coming in. A HOST who was the passenger is at the wheel after loading.
@@ -96,10 +106,10 @@ NIGHT, HEADLIGHTS, GRAPHICS
   cars. Other numbers: HeadlightReach and HeadlightNear in config.lua, 1 = as in the game.
 - At night the instruments of a car are weakly lit, and the panel a little. The light is on while somebody sits in the car, the engine
   runs or the headlights are on. Another strength: DashLight in config.lua, from 0.1 to 10. Each player has an own one.
-- If shadows and view distance are at the highest level in the menu of the game, the mod makes shadows and fog better still, and the
-  shadows of the sun reach twice as far. At this level the game itself calculates the fog more finely than the eye can see, the mod
-  does it more coarsely: the same picture, more frames in houses and tunnels. At lower levels nothing is touched.
-  Off: MaxGraphics = false in config.lua.
+- If shadows and view distance are at the highest level in the menu of the game, the mod sets the best shadows and saves frames:
+  objects are drawn up to the usual distance, and the fog is calculated more coarsely. The eye does not see the difference in the fog.
+  The shadows of the sun reach as far as in the game itself. Before 0.20 they reached twice as far, and that cost frames. To get it
+  back: ShadowReach = 2 in config.lua. At lower levels nothing is touched. Off: MaxGraphics = false in config.lua.
 - Cars and wheels that nobody is near work 5 times a second and not in every frame. They stand as before, and when somebody comes or
   drives off, everything is as usual.
 
@@ -120,6 +130,8 @@ SHARED BY BOTH
   is in the hand. The look comes from the FRIEND's own save ("File 1" or "File 2").
 - Weather: the HOST's game chooses it for both.
 - Things: whatever one takes, puts down, throws or uses up, the other one sees. If both grab the same thing, the HOST gets it.
+  The places of things near the players are compared four times a second. The FRIEND sees them glide to their place, they do not jump.
+  When the FRIEND throws or drags one thing against others, these stay where they come to rest for the FRIEND.
 - Shop and vending machine: a sold thing disappears for both, the buyer pays. The trader looks the same for both.
 - Broken glass in a window hurts only the one who climbs in. Radiation works for each player separately.
 - Car parts: either player can take them off and put them on. A worn wheel jams for both at the same moment, and turns again for both
@@ -146,7 +158,7 @@ RULES THAT PREVENT TROUBLE
 - The free camera of the game (console: ToggleDebugCamera) is switched off with the same command. While the FRIEND looks through it,
   the HOST sees the FRIEND stand still.
 - The game itself saves the world only when loading, in a tunnel, on the way home and when leaving through the menu.
-  Since 0.19.0 the mod also saves it every 15 minutes, nothing has to be pressed.
+  Since 0.19 the mod also saves it every 15 minutes, nothing has to be pressed.
 - Cannot leave the driver's seat: a wall or a rock is right at the door. Drive a metre away.
 - When the FRIEND drives, the HOST's car takes less damage from a crash than the FRIEND sees.
 - When the two cars hit each other, each computer works out the hit by itself: the cars push each other, but do not fly up.
@@ -154,6 +166,7 @@ RULES THAT PREVENT TROUBLE
   A long push into the side with full throttle can turn a car over: use "Restore the car" in the pause menu.
 
 TEXTS ON THE SCREEN
+"[E] ..." or "[G] ..." near a car: press this key to take the passenger seat.
 "The server is open, but no VPN is on": the HOST turns on the VPN and presses Ctrl+F5 again.
 "No VPN is on: this address works only inside one home network": useless for a FRIEND in another home, turn on the VPN.
 "The game port 7777 is taken by ...": close that program and press Ctrl+F5 again. If it is the game itself, a second copy is open.
@@ -181,7 +194,7 @@ are possible. Copy the folder with the saves before playing and look for a new v
 "Could not join the host. Ctrl+F9: try again": read the reason below this line, fix it, press Ctrl+F9.
 "Connection to the host lost. Going back": do not press anything, wait up to 15 minutes.
 
-KNOWN ISSUES IN 0.19.0
+KNOWN ISSUES IN 0.20.0
 - After an interrupted line of several seconds the car of the other player is put where it really is at once: it jumps on the screen.
 - When a wheel is changed while things in the truck bed lie inside each other, one of them may still jump out, as in the game itself.
 - On a bad connection, when the FRIEND drives and the HOST stands in the truck bed, the FRIEND may see the HOST tremble.
@@ -192,12 +205,17 @@ Version 0.9.3: one session of about 45 minutes between two countries with two St
 the loading of a tunnel. Version 0.12.0: almost two hours between England and Russia over Radmin VPN, in one car, no crashes of the
 game. Version 0.16: two hours between two homes, in two cars. Cars with a trailer flew up there, things fell out, wheels jammed for
 one player only, lights blinded at night, and each saw himself in front. This is corrected since version 0.17.
-Version 0.19.0 has been tested only in two copies of the game on one computer with a simulated bad connection, not between two homes yet.
+Two other players have played a version from the Workshop together. They could not find the passenger seat, things jumped and the game
+was slow. The changes in 0.20 come from their reports.
+Version 0.20.0 has been tested only in two copies of the game on one computer with a simulated bad connection, not between two homes yet.
 ZeroTier, Tailscale and playing without a VPN have not been tested between two homes.
 
 TURN OFF PARTS OF THE MOD
 If something gets in the way: change its value in the file ue4ss\Mods\UTSCoop\Scripts\config.lua, the SAME on BOTH computers, and start
-the game again. The first three may differ between the players.
+the game again. The first six may differ between the players.
+  HelpKey = false         no sign and no list of the keys. Another key: HelpKey = "F2"
+  Hints = false           no hints about the passenger seat
+  ShadowReach = 2         at the highest level of the menu the shadows of the sun reach twice as far, as before 0.20 (costs frames)
   DashLight = false       dark instruments at night, as in the game
   SleepIdle = false       cars that nobody is near work in every frame, as in the game
   MainMenu = false        main menu as in the game, joining with keys and console

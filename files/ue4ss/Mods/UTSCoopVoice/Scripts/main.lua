@@ -7,11 +7,13 @@ local talking = false
 local warned = false
 local VKey = nil
 
+local mine = nil -- v0.20.0: remembered, a search 20 times a second goes through all objects of the game
 local function LocalPC()
+  if mine and mine:IsValid() then return mine end
   local all = FindAllOf("PlayerController")
   if not all then return nil end
   for _, pc in ipairs(all) do
-    if pc:IsValid() and pc:IsLocalPlayerController() then return pc end
+    if pc:IsValid() and pc:IsLocalPlayerController() then mine = pc; return pc end
   end
   return nil
 end

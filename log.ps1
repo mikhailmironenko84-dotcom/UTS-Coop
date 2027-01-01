@@ -16,7 +16,7 @@ foreach ($root in @($libs)) {
   }
 }
 $Win64 = $null
-foreach ($l in ($libs | Select-Object -Unique)) {
+foreach ($l in ($libs | Select-Object -Unique | Where-Object { Test-Path -LiteralPath $_ })) {
   $c = Join-Path $l $rel
   if (Test-Path (Join-Path $c 'UnderTheSandREDUX-Win64-Shipping.exe')) { $Win64 = $c; break }
 }

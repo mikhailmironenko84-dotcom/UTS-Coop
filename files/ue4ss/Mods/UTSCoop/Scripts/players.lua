@@ -149,22 +149,19 @@ local function Sit(fig, car, aside)
   fig:SetInCar(true)
   Walking[fig:GetFullName()] = { from = fig.skBase, body = body, car = car, lap = aside ~= 0 }
 end
-function M.Own(at) -- v0.18.0: the own figure, for a player who looks from outside. at: the car in which it sits beside the driver, true: on its feet (v0.19.0), nil: hidden, as the game had it
-  local me = LocalHero()
-  local fig = me and me.refHeroChar
-  if not (fig and fig:IsValid()) then return end
-  if at then
-    if at == true then Walk(me, fig) else Sit(fig, at, OtherSeat(at)) end
-    Walking[fig:GetFullName()].own = true
-  else
-    Walking[fig:GetFullName()] = nil
-    Follow(fig, { "skBase", "skHead" }, nil); Follow(fig, BODY, fig.skBase); Follow(fig, FACE, fig.skHead)
-    local wheel = me.ImInCar and me.ImInCar:IsValid() or false -- he has moved over to it: the game needs the figure there, and there it hangs already
-    if not wheel then fig:K2_AttachToComponent(me.childCharacter, FName("None"), 2, 2, 2, false) end
-    fig:K2_SetActorRelativeLocation({ X = 0, Y = 0, Z = 0 }, false, {}, true) -- attached to the same place again, the engine leaves it aside
-    fig:SetInCar(wheel)
-  end
-  fig:SetActorHiddenInGame(not at)
+local function Car(hero) -- the car he is in; does the own player drive it
+  local car = hero.ImInCar
+  if car and car:IsValid() then return car, true end
+  car = hero:GetAttachParentActor()
+  return car and car:IsValid() and car:IsA(VEHICLE) and car or nil, false
+end
+M.Car = Car
+local function Arm(me, fig, car, drives) -- v0.19.1: only his arm, as he sees it himself, see Raise. In a car it goes with the cab, on foot with his look
+  local body = Lead(fig)
+  fig:K2_AttachToComponent(car and car.VehicleMesh or me.FollowCamera, FName("None"), 2, 2, 2, false)
+  fig:K2_SetActorRelativeRotation({ Pitch = 0, Yaw = -90, Roll = 0 }, false, {}, true) -- a figure looks along +Y
+  fig:K2_SetActorRelativeLocation({ X = 0, Y = 0, Z = 0 }, false, {}, true)
+  Walking[fig:GetFullName()] = { from = body, body = body, arm = true, car = car, eyes = car and (drives and car.camInside or me.FollowCamera) }
 end
 function M.Act(own, act) Acts[own] = act end -- gestures.lua: what the own figure (true) or the other one (false) does with its arms or all of itself
 function M.Asleep() return asleep end
@@ -179,10 +176,25 @@ local function Seated(it, back, at) -- his seat -> what pose.lua wants to know. 
   return Pos.rot(back, { x, y, z }), { kind = s[1] == "S" and "sit" or "lie", turn = Around(s[5] - facing), floor = s[6] - at.Z, time = os.clock(),
     pitch = view and view[1], yaw = view and view[2] }
 end
+local function Raise(it) -- the whole body is a grain in the shoulder, which is below the picture; only the arm comes back out of it
+  local act, body = Acts[true], it.body
+  if not act then return end
+  if it.eyes then it.fig:K2_SetActorLocation(it.eyes:K2_GetComponentLocation(), false, {}, true) end -- he leans and crouches in the cab
+  local shoulder, turns = Pos.Eyes(os.clock() - act.since, act.side)
+  local function Place(name, q, size)
+    body:SetBoneTransformByName(FName(name), { Rotation = { X = q[1], Y = q[2], Z = q[3], W = q[4] }, Translation = { X = shoulder[1], Y = shoulder[2], Z = shoulder[3] }, Scale3D = { X = size, Y = size, Z = size } }, SPACE)
+  end
+  Place("pelvis", { 0, 0, 0, 1 }, 0.001)
+  for i, t in ipairs(turns) do
+    if i == 1 then Place(t[1], t[2], 1)
+    else body:ResetBoneTransformByName(FName(t[1])); body:SetBoneRotationByName(FName(t[1]), Pos.Rotator(t[2]), SPACE) end
+  end
+end
 local function Bones()
   for id, it in pairs(Walking) do
     local from, body = it.from, it.body
     if not (from:IsValid() and body:IsValid()) or it.car and not it.car:IsValid() then Walking[id] = nil
+    elseif it.arm then Raise(it)
     else
       local back, at, src = Pos.inv(Pos.Turn(from:K2_GetComponentRotation())), from:K2_GetComponentLocation(), {}
       -- v0.11.5: a road or another biome is made on the way, under another name on each PC. While the host stands on such ground the engine here does not
@@ -234,6 +246,27 @@ local function Bones()
       it.fingers = fingers
     end
   end
+end
+function M.Own(at, eyes) -- v0.18.0: the own figure, for a player who looks from outside. at: the car in which it sits, true: on its feet (v0.19.0), nil: as the game had it. eyes (v0.19.1): he looks through his own eyes and sees his arm
+  local me = LocalHero()
+  local fig = me and me.refHeroChar
+  if not (fig and fig:IsValid()) then return end
+  local car, drives = Car(me)
+  if at then
+    if eyes then Arm(me, fig, at ~= true and at or nil, drives) elseif at == true then Walk(me, fig) else Sit(fig, at, drives and 0 or OtherSeat(at)) end
+    local it = Walking[fig:GetFullName()]
+    it.own, it.fig = true, fig
+    for _, b in ipairs(Pos.BONES) do it.body:ResetBoneTransformByName(FName(b[1])) end -- nothing is left of the pose before
+    for _, f in ipairs(Pos.FINGERS) do for _, s in ipairs({ "_l", "_r" }) do it.body:ResetBoneTransformByName(FName(f[1] .. s)) end end
+    Bones()
+  else
+    Walking[fig:GetFullName()] = nil
+    Follow(fig, { "skBase", "skHead" }, nil); Follow(fig, BODY, fig.skBase); Follow(fig, FACE, fig.skHead)
+    fig:K2_AttachToComponent(drives and car.VehicleMesh or me.childCharacter, FName(drives and "socDriver" or "None"), 2, 2, 2, false) -- at the wheel the game needs the figure there
+    fig:K2_SetActorRelativeLocation({ X = 0, Y = 0, Z = 0 }, false, {}, true) -- attached to the same place again, the engine leaves it aside
+    fig:SetInCar(drives)
+  end
+  fig:SetActorHiddenInGame(not (at or drives and car.camOutside:IsActive()))
 end
 function M.Body(hero) -- the bones of his figure, to hang something on "hand_r"
   local fig = hero and hero.refHeroChar

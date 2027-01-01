@@ -21,7 +21,7 @@ foreach ($root in @($libs)) {
   if (Test-Path $vdf) { foreach ($m in [regex]::Matches((Get-Content $vdf -Raw), '"path"\s+"([^"]+)"')) { $libs.Add(($m.Groups[1].Value -replace '\\\\', '\')) } }
 }
 $Win64 = $null
-foreach ($l in ($libs | Select-Object -Unique)) { $c = Join-Path $l $rel; if (Test-Path $c) { $Win64 = $c; break } }
+foreach ($l in ($libs | Select-Object -Unique | Where-Object { Test-Path -LiteralPath $_ })) { $c = Join-Path $l $rel; if (Test-Path $c) { $Win64 = $c; break } }
 if (-not $Win64) { $Win64 = (Read-Host "Path to the folder ...\UnderTheSandREDUX\Binaries\Win64").Trim('"', ' ') }
 foreach ($n in 'dwmapi.dll', 'ue4ss') { $t = Join-Path $Win64 $n; if (Test-Path $t) { Remove-Item $t -Recurse -Force } }
 $Cfg = Join-Path $env:LOCALAPPDATA 'UnderTheSandREDUX\Saved\Config\WindowsNoEditor'

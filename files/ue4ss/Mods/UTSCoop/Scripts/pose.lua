@@ -168,6 +168,7 @@ local FINGERS = {
   { "indexFinger_01", { 0.0003, 0.0658, -0.0043, -0.9978 }, 75, 12 }, { "indexFinger_02", { -0.0056, -0.0547, 0.1024, 0.9932 }, 165, 25 }, { "indexFinger_03", { 0.0045, 0.0280, -0.1591, -0.9869 }, 230, 35 },
   { "finger_01", { -0.0025, -0.0439, -0.0565, -0.9974 }, 75, 40 }, { "finger_02", { 0.0019, 0.0242, 0.0778, 0.9967 }, 165, 95 }, { "finger_03", { -0.0166, -0.0965, -0.1691, -0.9807 }, 230, 140 },
 }
+M.FINGERS = FINGERS
 local function Fingers(q, s, fist) -- fist: a thumb up; otherwise he holds a cigarette
   local out, hand = {}, q[INDEX["hand_" .. s]]
   for i, f in ipairs(FINGERS) do
@@ -239,6 +240,19 @@ end
 local MOUTH = { 0, 11.5, 3.5 } -- from the bone of the head
 M.MOUTH_AT = rot(inv(M.BONES[INDEX.head][5]), MOUTH) -- the same in the axes of that bone
 function M.Mouth(q, hip) return add(Places(q, hip)[INDEX.head], rot(q[INDEX.head], M.MOUTH_AT)) end
+-- one round with the cigarette. low, high: the wrist between two breaths and at the lips; along, thumb: how the hand is turned there, for the left one. The first number of each is outwards
+local function Puff(q, hip, t, s, o)
+  local r, out = M.SMOKE, s == "l" and 1 or -1
+  local function side(v, k) return { v[1] * out * k, v[2] * k, v[3] * k } end
+  t = t % r.round
+  local up = Ease(t / r.up) * (1 - Ease((t - r.off) / 0.9))
+  local low = add(o.low, { 0, 0, math.sin(t * 1.1) })
+  -- in a bow before the body, not through the chest
+  local way = add(add(low, add(o.high, low, -1), up), { 4 * out, 9, 0 }, math.sin(math.pi * up))
+  Reach(q, hip, INDEX["upperarm_" .. s], way, side({ 0.8, -0.3, -1 }, 1))
+  Aim(q, s, add(side(o.rest or { -0.25, 0.9, -0.35 }, 1 - up), side(o.along, up)), add(side(o.lies or { 0.35, 0, 1 }, 1 - up), side(o.thumb, up)))
+  return Fingers(q, s, false)
+end
 local function Gesture(q, hip, n, t, s) -- one arm over whatever the body does; the hand and its fingers
   if n == 1 then
     local w = math.sin(t * math.pi * 2 * 1.7)
@@ -249,21 +263,25 @@ local function Gesture(q, hip, n, t, s) -- one arm over whatever the body does; 
   elseif n == 3 then
     Arm(q, hip, s, { 17, 41, 43 + 4 * math.sin(math.min(t, 0.9) / 0.9 * math.pi * 2) }, { 0.7, -0.5, -1 }, { -0.25, 1, 0.15 }, { 0, 0, 1 })
     return Fingers(q, s, true)
-  else
-    local r = M.SMOKE
-    t = t % r.round
-    local up = Ease(t / r.up) * (1 - Ease((t - r.off) / 0.9))
-    local out, mouth = s == "l" and 1 or -1, M.Mouth(q, hip)
-    local along, thumb = unit({ -0.62 * out, 0.1, 0.78 }), { out, 0, 0.8 }
-    local there = add(add(mouth, along, -13.5), { 0, 1, 0 }, 4.5) -- the cigarette is between his fingers, its end at his lips
-    local low = add(hip, { 25 * out, 19, 16 + math.sin(t * 1.1) })
-    -- in a bow before the body, not through the chest
-    local way = add(add(low, add(there, low, -1), up), { 4 * out, 9, 0 }, math.sin(math.pi * up))
-    Reach(q, hip, INDEX["upperarm_" .. s], way, { 0.8 * out, -0.3, -1 })
-    local k = up
-    Aim(q, s, add({ -0.25 * out * (1 - k), 0.9 * (1 - k), -0.35 * (1 - k) }, along, k), add({ 0.35 * out * (1 - k), 0, 1 - k }, thumb, k))
-    return Fingers(q, s, false)
   end
+  if n ~= 7 then return end
+  local out = s == "l" and 1 or -1
+  local along = unit({ -0.62, 0.1, 0.78 })
+  return Puff(q, hip, t, s, { low = add(hip, { 25 * out, 19, 16 }), along = along, thumb = { 1, 0, 0.8 },
+    high = add(add(M.Mouth(q, hip), { along[1] * out, along[2], along[3] }, -13.5), { 0, 1, 0 }, 4.5) }) -- the cigarette is between his fingers, its end at his lips
+end
+-- v0.19.1: the same from his own eyes: only the arm. Here he looks along +Y from { 0, 0, 0 }. His real lips are below the picture and too close to the
+-- camera, so the hand goes to a place before it. Back come the shoulder and the turns { name, turn } of the arm, the hand and the fingers
+M.EYE = { shoulder = { 17, -8, -27 }, low = { 20, 31, -32 }, high = { 9, 28, -22 }, along = { -0.85, 0.1, 0.4 }, thumb = { 0.35, -0.8, 0.6 }, rest = { -0.8, 0.25, 0.45 }, lies = { 0.3, -0.75, 0.6 } }
+function M.Eyes(t, s)
+  local q, out, first, e = Standing(), s == "l" and 1 or -1, INDEX["upperarm_" .. s], M.EYE
+  local function side(v) return { v[1] * out, v[2], v[3] } end
+  local shoulder = side(e.shoulder)
+  local fingers = Puff(q, add(shoulder, Places(q, { 0, 0, 0 })[first], -1), t, s, { low = side(e.low), high = side(e.high), along = e.along, thumb = e.thumb, rest = e.rest, lies = e.lies })
+  local turns = {}
+  for i = first, first + 2 do turns[#turns + 1] = { M.BONES[i][1], q[i] } end
+  for _, f in ipairs(fingers) do turns[#turns + 1] = f end
+  return shoulder, turns
 end
 -- o.kind: "walk" (src = turns of the walking body, hip = its hip), "car" (src = turns of the figure's own driving animation, hip = its hip),
 -- "sit", "lie" (hip = where his hip has to be). o.crouch 0..1, o.lift: how far the walking body has sunk into the ground,
@@ -316,6 +334,7 @@ end
 local BLOWS = { 1, 1, 1 } -- the smoke of a tire flies between its own three axes (run287)
 M.UP = M.Rotator(arc(BLOWS, { 0, 0, 1 }))
 M.BREATH = M.Rotator(arc(BLOWS, rot(inv(M.BONES[INDEX.head][5]), { 0, 1, -0.15 }))) -- in the axes of the head: forward, a little down
+M.BLOW = arc(BLOWS, { 1, 0, -0.1 }) -- the same in the axes of a camera
 function M.Turn(r) -- degrees -> { x, y, z, w }, as FRotator::Quaternion
   local p, y, l = math.rad(r.Pitch) / 2, math.rad(r.Yaw) / 2, math.rad(r.Roll) / 2
   local sp, cp, sy, cy, sr, cr = math.sin(p), math.cos(p), math.sin(y), math.cos(y), math.sin(l), math.cos(l)

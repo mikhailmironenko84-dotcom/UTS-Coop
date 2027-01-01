@@ -4,7 +4,7 @@ A co-op mod that lets **two players** travel through **UNDER the SAND** together
 
 The game itself is made for one player. With the mod one player opens their world and the other one joins it over the internet. From then on both see each other, drive the same car, open the same doors, pick up the same things and shop in the same store.
 
-**[Download UTS-Coop_v0.19.0_EN.zip](download/UTS-Coop_v0.19.0_EN.zip?raw=true)**: the same archive for both players. Version 0.19.0, a test version.
+**[Download UTS-Coop_v0.20.0_EN.zip](download/UTS-Coop_v0.20.0_EN.zip?raw=true)**: the same archive for both players. Version 0.20.0, a test version.
 
 Unofficial, not connected with the developer of the game. Both players need their own copy of the game on Steam.
 
@@ -59,10 +59,12 @@ Step by step: [guide for the HOST](HOST_GUIDE.txt), [guide for the FRIEND](FRIEN
 |---|---|---|
 | Ctrl+F5 | HOST | open the game for the FRIEND, save the world |
 | Ctrl+F9 | FRIEND | join again |
-| G | both | take or leave the passenger seat |
-| C | passenger | look at the car from outside and back, as the driver does |
+| F1 | both | show the list of all keys of the mod, F1 again closes it |
+| G | both | next to a car: take the passenger seat. G again: get out |
+| E, with an empty hand | both | look at the car: the passenger seat as well, when the other player is at the wheel or you stand at the right side of the car |
+| C | passenger, or anybody who smokes | look from outside and back, as the driver does |
 | B, then 1 to 6 | both | wave, come here, thumb up, disco, twist, squat dance |
-| K | both | smoke a cigarette, once more = enough |
+| K | both | smoke a cigarette: on foot, at the wheel, as the passenger. Once more = enough |
 | N, then 1 to 3 | both | give 100, 500 or 1000 to the player next to you |
 | F6 | both | write details to the log |
 
@@ -83,16 +85,31 @@ Step by step: [guide for the HOST](HOST_GUIDE.txt), [guide for the FRIEND](FRIEN
 
 - A long push into the side of the other car with full throttle can turn it over. "Restore the car" in the pause menu helps.
 - Two cars of the same model may swap their drivers in a tunnel. Nothing is lost.
+- A player who holds a thing still in the air: the other one may see it on the ground, for two seconds or until it is let go.
 - The in-game voice has not been tested. Use Discord or Telegram.
 - The driver cannot get out of a car that lies on its side, as in the game itself. "Restore the car" in the pause menu helps.
 - After an interrupted line of several seconds the car of the other player is put where it really is at once: it jumps on the screen.
-- Version 0.16 was played between two homes for two hours, in two cars. What went wrong there is corrected since version 0.17. Version 0.19.0 has been tested only in two copies of the game on one computer with a simulated bad connection, not between two homes yet.
+- Version 0.16 was played between two homes for two hours, in two cars. What went wrong there is corrected since version 0.17. Two other players have played a version from the Workshop together, and the changes in 0.20 come from their reports. Version 0.20.0 has been tested only in two copies of the game on one computer with a simulated bad connection, not between two homes yet.
 
 Something went wrong: leave the game and, without starting it again, run `3_COLLECT_LOG.bat`. The log contains the VPN addresses of the players.
 
-## New in 0.19.0
+## New in 0.20.0
 
-- **Gestures and dances** (B, then a digit): wave, come here, thumb up, disco, twist, squat dance. **Smoking** with smoke: K. You see yourself from outside.
+Players of the Workshop version reported that they could not find the passenger seat, that things jump and that the game is slow. The first five points come from that.
+
+- **All keys on the screen.** The sign "F1: keys of the mod" stays in the upper left corner. F1 opens the list, F1 again closes it.
+- **The passenger seat is easy to find.** A hint near the car shows the key. G works as before, and E is new: look at the car with an empty hand and press it when the other player is at the wheel, or when you stand at the right side of the car.
+- **Things no longer jump.** Near the players their places are compared four times a second. Before, it was once in 3 to 4 seconds. The FRIEND sees them glide to their place. When the FRIEND throws or drags one thing against others, these stay where they come to rest.
+- **The mod is lighter.** Its own work takes about half the processor time it took before. Where the graphics card is the limit you will notice little of it.
+- **Lighter shadows at the highest quality level.** The shadows of the sun reach as far as in the game itself, no longer twice as far. `ShadowReach = 2` in `config.lua` brings that back.
+- **The car stays where it is** when the FRIEND gets out after a ride as the passenger. Before, the FRIEND could see it up to 3 m aside for a minute or two.
+- **The installer** no longer stops when Steam remembers a library on a disk that is not connected.
+- **Smoking is seen through your own eyes**: the hand, the cigarette and the smoke, also in a car. You can walk, drive and be the passenger meanwhile. C shows you from outside.
+- **Wave, come here and thumb up show you from the front** while they last.
+
+## New in 0.19
+
+- **Gestures and dances** (B, then a digit): wave, come here, thumb up, disco, twist, squat dance. **Smoking** with smoke: K.
 - **Give money** to the other player: N, then 1, 2 or 3.
 - **Automatic save** every 15 minutes while you play together. The save before stays as a copy.
 - **The passenger can look at the car from outside**, with the same key as the driver.
@@ -114,7 +131,7 @@ Something went wrong: leave the game and, without starting it again, run `3_COLL
 - **Headlights** reach three times as far, about 60 to 70 m.
 - **Instruments** of a car are weakly lit at night.
 - **More frames with the same picture.** Cars and wheels that nobody is near work five times a second, and at the highest quality level the fog is calculated less finely. Measured on one PC: about a third more frames in a tunnel, a quarter more in a house, almost no difference on the road.
-- At the highest quality level of the menu the shadows of the sun reach twice as far.
+- At the highest quality level of the menu the shadows of the sun reach twice as far. Since 0.20 they reach as far as in the game again.
 - The FRIEND who gets out of a moving car is no longer pulled back to it.
 - The mod says when the two players have different versions of the game, or when it has not been tested with the installed one.
 

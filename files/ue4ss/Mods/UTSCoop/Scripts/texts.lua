@@ -5,6 +5,18 @@ return {
       "To enter the next biome, the host must drive the car.",
     ["Вы за рулём. Сначала выйдите из машины, потом нажмите G."] =
       "You are driving. Get out of the car first, then press G.",
+    ["Подойдите к машине ближе."] =
+      "Come closer to the car.",
+    ["G: сесть пассажиром"] =
+      "G: sit beside the driver",
+    ["[E] сесть пассажиром"] =
+      "[E] sit beside the driver",
+    ["[G] сесть пассажиром"] =
+      "[G] sit beside the driver",
+    ["G: выйти, C: вид снаружи"] =
+      "G: get out, C: view from outside",
+    ["G: выйти"] =
+      "G: get out",
     ["Связь с хостом потеряна. Возвращаюсь к нему."] =
       "Connection to the host lost. Going back.",
     ["Мир ещё загружается. Нажмите Ctrl+F5 через несколько секунд."] =
@@ -125,5 +137,31 @@ return {
       "Your hands are on the wheel.",
     ["Танцевать можно только стоя на месте."] =
       "You can only dance while you stand still.",
+    [": клавиши мода"] =
+      ": keys of the mod",
+    [": убрать подсказки"] =
+      ": hide the keys",
+    ["открыть игру для друга"] =
+      "open the game for a friend",
+    ["Когда играете вдвоём:"] =
+      "While you play together:",
+    ["сесть пассажиром в машину рядом, ещё раз: выйти"] =
+      "take the passenger seat of the car next to you, once more: get out",
+    ["глядя на машину, с пустыми руками: тоже сесть пассажиром"] =
+      "look at the car with an empty hand: the passenger seat too",
+    ["пассажиром или с сигаретой: вид со стороны"] =
+      "as the passenger or with a cigarette: look from outside",
+    ["жесты и танцы, потом цифра"] =
+      "gestures and dances, then a digit",
+    ["закурить, ещё раз: бросить"] =
+      "smoke, once more: enough",
+    ["передать деньги, потом цифра"] =
+      "give money, then a digit",
+    ["открыть игру для друга заново"] =
+      "open the game for the friend again",
+    ["войти к хосту ещё раз"] =
+      "join the host again",
+    ["записать сведения для журнала, если что-то сломалось"] =
+      "write details to the log when something is wrong",
   },
 }

@@ -1,7 +1,7 @@
 -- UTSCoop v0.11.0: co-op core for UNDER the SAND (UE4SS Lua).
 -- Ctrl+F5 = host (saves, then listen server). Ctrl+F9 = join host from config.lua. F6 = UTSCoopProbe.
 -- Bus: server->client PlayerController:ClientMessage, client->server PlayerController:ServerChangeName.
-local VERSION = "0.19.0"
+local VERSION = "0.20.0"
 local PREFIX = "UTS|"
 local CHUNK = 4000           -- base64 chars per message
 local SEND_PER_TICK = 4      -- messages per 100 ms
@@ -32,6 +32,16 @@ end
 -- v0.12.1: the free camera (console: ToggleDebugCamera) is one more controller on this PC, and it came first in the list: the mod took it for a new
 -- world. It had no console commands of its own either, so the same command could not switch it off again (first real game, 26.12.2026)
 local flying = false
+-- v0.20.0: a search goes through all objects of the game, 0.3 ms. With two in the world there were 400 a second for the net driver and the controllers,
+-- 2 to 3 ms of every picture. Now one serves for a tenth of a second, unless something that it has found is gone.
+local lists = {}
+GameLoop(100, function() lists = {} end)
+local function All(class)
+  local list = lists[class]
+  for _, o in ipairs(list or {}) do if not o:IsValid() then list = nil; break end end
+  if not list then list = FindAllOf(class) or {}; lists[class] = list end
+  return list
+end
 local function IsCamera(pc)
   if not pc:GetFullName():find("^DebugCameraController ") then return false end
   if not pc.CheatManager:IsValid() then pc.CheatManager = StaticConstructObject(StaticFindObject("/Script/Engine.CheatManager"), pc) end
@@ -39,10 +49,8 @@ local function IsCamera(pc)
   return true
 end
 local function LocalPC()
-  local all = FindAllOf("PlayerController")
-  if not all then return nil end
   flying = false
-  for _, pc in ipairs(all) do
+  for _, pc in ipairs(All("PlayerController")) do
     if pc:IsValid() and pc:IsLocalPlayerController() and not IsCamera(pc) then return pc end
   end
   return nil
@@ -50,9 +58,7 @@ end
 
 local function AllRemotePCs()
   local out = {}
-  local all = FindAllOf("PlayerController")
-  if not all then return out end
-  for _, pc in ipairs(all) do
+  for _, pc in ipairs(All("PlayerController")) do
     -- the engine keeps the controller of a player who has left for a while, only without authority
     if pc:IsValid() and not pc:IsLocalPlayerController() and pc:HasAuthority() then table.insert(out, pc) end
   end
@@ -81,7 +87,7 @@ end
 -- v0.5.1: a driver named PendingNetDriver is only a connection attempt, not a connection.
 local function NetDrivers() -- game driver, pending driver
   local game, pending = nil, nil
-  for _, nd in ipairs(FindAllOf("IpNetDriver") or {}) do
+  for _, nd in ipairs(All("IpNetDriver")) do
     if nd:IsValid() then
       local name = nd.NetDriverName:ToString()
       if name == "PendingNetDriver" then
@@ -117,7 +123,7 @@ local function GameInstance()
 end
 
 -- v0.5.5: a line on the screen, players do not see the log
-local shownNow = nil
+local shownNow, shownText = nil, nil
 local menu = nil             -- v0.14.0: menu.lua, when switched on
 local cover = nil            -- v0.17.0: cover.lua, when switched on
 local function Hide(w)
@@ -137,7 +143,7 @@ local function Show(text, seconds, bad)
     line:SetShadowOffset({ X = 2, Y = 2 }); line:SetShadowColorAndOpacity({ R = 0, G = 0, B = 0, A = 1 })
     w:SetVisibility(3) -- does not catch the mouse
     w:AddToViewport(100); w:SetPositionInViewport({ X = 60, Y = 830 }, false) -- between the menu buttons and the health bar
-    shownNow = w
+    shownNow, shownText = w, text
     After((seconds or 10) * 1000, function() Safe("Hide", function() if shownNow == w then Hide(w); shownNow = nil end end) end)
   end)
 end
@@ -423,6 +429,11 @@ local deaf = nil            -- friend: since when the host does not hear him; ho
 
 local function SendToClients(msg) table.insert(Outbox, { to = "clients", msg = PREFIX .. msg }) end
 local function SendToServer(msg) table.insert(Outbox, { to = "server", msg = PREFIX .. msg }) end
+local function SendToOther(msg)
+  if NetRole() == "standalone" then lists = {} end -- v0.20.0: the connection may be younger than the last search, and a lost word is not said again
+  local role = NetRole()
+  if role == "server" then SendToClients(msg) elseif role == "client" then SendToServer(msg) end
+end
 
 local function FlushOutbox()
   if Silence.ran >= 5 or deaf then return end -- nothing is confirmed now: the words wait here, not in the engine, which holds 256 and then closes the connection
@@ -872,8 +883,10 @@ if RegisterLoadMapPreHook then
     if Seats then Seats.Forget(); require("players").Forget(); require("items").Forget(); require("purse").Forget(); require("convoy").Forget(); require("contact").Forget(); require("jam").Forget(); require("keys").Forget(); require("autosave").Forget(); require("gestures").Forget()
       require("night").Forget(); require("lights").Forget(); require("idle").Forget(); require("dash").Forget() end
     require("parts").Forget()
+    require("help").Forget()
     if menu then menu.Forget() end
     if cover then cover.Forget() end
+    lists = {} -- even IsValid() is not to be asked of what a closed world leaves behind
   end)
 end
 
@@ -1080,10 +1093,7 @@ local mirror = require("mirror")
 mirror.Init({
   P = P, Safe = Safe, On = On, After = After, NetRole = NetRole, LocalPC = LocalPC, LocalHero = LocalHero,
   Placed = function() local pc = LocalPC(); return pc ~= nil and placedPC == PCKey(pc) end,
-  Send = function(msg)
-    local role = NetRole()
-    if role == "server" then SendToClients(msg) elseif role == "client" then SendToServer(msg) end
-  end,
+  Send = SendToOther,
 })
 
 -- ---------- seats & driving (v0.5) ----------
@@ -1101,13 +1111,11 @@ build.Init({ P = P, L = L })
 if cfg.Seats ~= false then
   Seats = require("seats")
   local api = {
-    P = P, Safe = Safe, On = On, cfg = cfg, LocalHero = LocalHero, GameLoop = GameLoop, After = After,
+    P = P, Safe = Safe, On = On, All = All, cfg = cfg, LocalHero = LocalHero, GameLoop = GameLoop, After = After,
     NetRole = NetRole, LocalPC = LocalPC, RemotePCs = RemotePCs, FriendHero = FriendHero, FixTrailers = FixTrailers, HookOnce = HookOnce, Show = Show, L = L,
+    Showing = function() return shownNow and shownText end, -- v0.20.0: what he reads now
     Placed = function() local pc = LocalPC(); return pc ~= nil and placedPC == PCKey(pc) end,
-    Send = function(msg)
-      local role = NetRole()
-      if role == "server" then SendToClients(msg) elseif role == "client" then SendToServer(msg) end
-    end,
+    Send = SendToOther,
   }
   Seats.Init(api)
   api.Driver, api.OtherSeat, api.OtherHero = Seats.Driver, Seats.OtherSeat, Seats.OtherHero
@@ -1117,6 +1125,7 @@ if cfg.Seats ~= false then
   api.ReadFile, api.ReplaceFile = ReadFile, ReplaceFile
   api.Dir = function() return (os.getenv("LOCALAPPDATA") or "") .. "\\UnderTheSandREDUX\\Saved\\" end
   api.Slot = function() local gi = GameInstance(); return gi and gi.CurrentSaveSlot:ToString() or "" end
+  require("help").Init(api) -- v0.20.0: the sign with the key and the list of keys
   require("keys").Init(api) -- v0.19.0: the keys of the money and of the gestures
   if cfg.Gestures ~= false or cfg.Smoke ~= false then require("gestures").Init(api) end
   require("purse").Init(api) -- v0.9.0: the friend's own money and needs

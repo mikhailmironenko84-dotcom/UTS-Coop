@@ -1,5 +1,6 @@
--- graphics.lua: v0.13.0. The highest level of the menu (4, "Cinematic") as it should be: shadows and fog at their best, the shadows of the sun
--- ShadowReach times as far, but things up to the usual distance: the level itself says 10 times as far, that is 36 000 draw calls and 15 pictures a second.
+-- graphics.lua: v0.13.0. The highest level of the menu (4, "Cinematic") as it should be: shadows and fog at their best, but things up to the usual
+-- distance: the level itself says 10 times as far, that is 36 000 draw calls and 15 pictures a second.
+-- v0.20.0: the shadows of the sun reach as far as in the game. Twice as far was the only thing here that made a picture dearer; who wants it sets ShadowReach.
 -- Below 4 nothing is changed. A console command counts more than the menu, so what was set once follows the level from then on.
 local M = {}
 local parts = require("parts")
@@ -53,7 +54,7 @@ local function Work()
     local a, top, far = sun:GetAddress(), level.GetShadowQuality == TOP, sun.DynamicShadowDistanceMovableLight
     local own = suns[a]
     if own and math.abs(far - own[1] * reach) > 1 then own = nil end -- a new sun at an old address
-    if top and not own then
+    if top and reach > 1 and not own then
       own = { far, sun.DynamicShadowCascades }
       sun:SetDynamicShadowDistanceMovableLight(own[1] * reach); sun:SetDynamicShadowCascades(math.max(4, own[2]))
     elseif own and not top then
@@ -73,8 +74,8 @@ local function Back()
 end
 
 function M.Init(a)
-  api, reach = a, tonumber(a.cfg.ShadowReach) or 2
-  if reach < 1 or reach > 12 then reach = 2 end
+  api, reach = a, tonumber(a.cfg.ShadowReach) or 1
+  if reach < 1 or reach > 12 then reach = 1 end
   -- The host's own mod does the same, twice would be 4 times as far. It lies beside this one; the folder in which the game runs is another one
   local mods = debug.getinfo(1, "S").source:match("^@(.*)[/\\]UTSCoop[/\\]")
   local other = mods and io.open(mods .. "\\UTSGraphics\\enabled.txt", "rb")

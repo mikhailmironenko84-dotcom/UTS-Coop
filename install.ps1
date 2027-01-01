@@ -1,4 +1,4 @@
-﻿# UTS-Coop installer (v0.19.0), for both players. Run through "1_INSTALL.bat".
+﻿# UTS-Coop installer (v0.20.0), for both players. Run through "1_INSTALL.bat".
 $ErrorActionPreference = 'Stop'
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Files = Join-Path $Here 'files'
@@ -11,7 +11,7 @@ function Get-IniEncoding($path) {
   return 'ASCII'
 }
 
-Say "=== UNDER the SAND co-op mod, installation (UTS-Coop v0.19.0) ===" Cyan
+Say "=== UNDER the SAND co-op mod, installation (UTS-Coop v0.20.0) ===" Cyan
 if (-not (Test-Path -LiteralPath (Join-Path $Files 'dwmapi.dll'))) {
   Say "The folder files is missing. Extract the whole archive to a normal folder first, then run the installer from there." Red
   Say "If the archive is extracted, an antivirus may have removed dwmapi.dll." Yellow
@@ -39,7 +39,7 @@ foreach ($root in @($libs)) {
   }
 }
 $Win64 = $null
-foreach ($l in ($libs | Select-Object -Unique)) {
+foreach ($l in ($libs | Select-Object -Unique | Where-Object { Test-Path -LiteralPath $_ })) {
   $c = Join-Path $l $rel
   if (Test-Path (Join-Path $c 'UnderTheSandREDUX-Win64-Shipping.exe')) { $Win64 = $c; break }
 }

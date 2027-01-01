@@ -2,7 +2,7 @@
 -- friend can drive (car ownership handed to the friend), passenger seat on G, one driver at a time.
 local M = {}
 local P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, FriendHero, Placed, cfg, FixTrailers, HookOnce
-local Show, L -- v0.12.1
+local Show, L, Showing, All -- v0.12.1
 local parts = require("parts")
 local After -- v0.9.3: never ExecuteWithDelay, it runs beside the game thread and breaks the Lua state
 
@@ -11,6 +11,7 @@ local myCar = nil       -- the car this player drives now
 local swapping = false  -- moving from the driver's seat to the passenger's one
 local Seated = nil      -- local passenger state { car = carActor }
 local SeatedRemote = {} -- server: friend passenger { hero, car }
+local Near = {}         -- v0.20.0: car key -> { car, taken, door }, where he stands and has read of the second seat; taken: when the other one was at the wheel; door: the key that he has read of while he looked at the car
 
 local function GameLoop(ms, f) -- v0.5.1: runs on the game thread
   if LoopInGameThreadWithDelay then LoopInGameThreadWithDelay(ms, f); return end
@@ -145,22 +146,49 @@ local function ViewTurn(pc, hero, car) -- his mouse turns his look as on foot, t
   car.DemoCamArmLength = math.max(car.CameraZoomMin, math.min(1500, car.DemoCamArmLength - 20 * wheel)) -- the numbers of the driver
   hero:SetVisibilityCurrentItemInHand(true) -- the wheel has also given him the next thing into his hand
 end
+local function KeysOf(action) -- the names of the keys that the game has for it
+  local all, keys = StaticFindObject("/Script/Engine.Default__InputSettings").ActionMappings, {}
+  for i = 1, #all do if all[i].ActionName:ToString() == action then keys[#keys + 1] = all[i].Key.KeyName:ToString() end end
+  parts.Need(#keys > 0, action)
+  return keys
+end
+function M.ViewKey(pc) -- is it down
+  if not viewKeys then
+    local keys = KeysOf(VIEW_KEY)
+    for i, name in ipairs(keys) do keys[i] = { KeyName = FName(name) } end
+    viewKeys = keys
+  end
+  local now = false
+  for _, key in ipairs(viewKeys) do now = now or pc:IsInputKeyDown(key) end
+  return now
+end
 local viewOutside = parts.New("passenger from outside", function()
   local pc, hero = InSeat()
   if outside and not (pc and outside:IsValid() and outside:GetAddress() == Seated.car:GetAddress()) then ViewBack() end
   if not pc then return end
-  if not viewKeys then
-    local all = StaticFindObject("/Script/Engine.Default__InputSettings").ActionMappings
-    viewKeys = {}
-    for i = 1, #all do if all[i].ActionName:ToString() == VIEW_KEY then viewKeys[#viewKeys + 1] = { KeyName = FName(all[i].Key.KeyName:ToString()) } end end
-    parts.Need(#viewKeys > 0, VIEW_KEY)
-  end
-  local now = false
-  for _, key in ipairs(viewKeys) do now = now or pc:IsInputKeyDown(key) end
+  local now = M.ViewKey(pc)
   if now and not pressed then if outside then ViewBack() else ViewOut(pc, hero, Seated.car) end end
   pressed = now
   if outside then ViewTurn(pc, hero, outside) end
 end, ViewBack)
+function M.Outside() return outside ~= nil end
+local before = nil -- where he looked, against the car
+function M.Look(out) -- v0.19.1: a gesture beside the driver shows him from outside while it lasts, from the side of his window. true: it was this that changed the view
+  local pc, hero = InSeat()
+  if out and (outside or not pc) then return false end
+  viewOutside.Run(function()
+    local cab, look = pc and Seated.car:K2_GetActorRotation().Yaw, pc and pc:GetControlRotation()
+    if out then
+      ViewOut(pc, hero, Seated.car)
+      before = { look.Pitch, look.Yaw - cab }
+      pc:SetControlRotation({ Pitch = -5, Yaw = cab - 110, Roll = 0 })
+    else
+      ViewBack()
+      if pc then pc:SetControlRotation({ Pitch = before[1], Yaw = cab + before[2], Roll = 0 }) end
+    end
+  end)
+  return outside ~= nil
+end
 
 -- v0.9.3: the host would compare the place of the friend in the seat with his own copy of the car, which is always a bit ahead, and move him there for a frame
 local function Corrected(hero, on) hero.CharacterMovement.bIgnoreClientMovementErrorChecksAndCorrection = not on end
@@ -304,15 +332,18 @@ local function AfterHang()
   local on = was.me:GetAttachParentActor()
   if not on:IsValid() then out = nil; return end -- the host knows it now
   if on:GetAddress() ~= was.from then return end
+  was.me:SetActorEnableCollision(false) -- v0.20.0: hung while solid, his body went back into the seat a moment after this and threw the car as soon as he was solid for cars again (run311)
   was.me:K2_DetachFromActor(1, 1, 1)
   was.me:K2_SetActorRotation(was.turn, true)
   was.me:K2_SetActorLocation(was.place, false, {}, true)
+  was.me:SetActorEnableCollision(true)
   P("seats: out already, the host did not know it yet")
 end
 local function HookHang()
   HookOnce("/Script/Engine.Actor:OnRep_AttachmentReplication", function(self) Safe("seats.out", BeforeHang, self) end, function() Safe("seats.out", AfterHang) end)
 end
 
+local sat = false -- has read how to get out, once in this run of the game
 local function SitPassenger(car) -- car: this very one, however fast it drives; without it the nearest one
   local hero = LocalHero(); if not hero then return end
   if Seated then -- stand up
@@ -330,12 +361,19 @@ local function SitPassenger(car) -- car: this very one, however fast it drives; 
   local pawn = LocalPC().Pawn -- just out of the driver's seat: the game gives him his hero back a moment later and would let him fall out of this one
   if pawn and pawn:IsValid() and pawn:GetAddress() ~= hero:GetAddress() then return end
   car = car or NearestCar(hero, 450)
-  if not car then P("seats: no car within 4.5 m"); return end
+  if not car then
+    P("seats: no car within 4.5 m")
+    if cfg.Hints ~= false then Show(L("Подойдите к машине ближе."), 5) end
+    return
+  end
   local lp = PassengerLocal(car, hero)
   AttachHero(hero, car, lp)
   Seated = { car = car }
   Send("PAX_ON|" .. CarKey(car) .. "|" .. fmt(lp))
   P("seats: passenger in " .. CarKey(car))
+  if sat or cfg.Hints == false then return end
+  sat = true
+  Show(cfg.PassengerView ~= false and L("G: выйти, C: вид снаружи") or L("G: выйти"))
 end
 
 -- v0.12.0 (r2): the friend's PC moves the trailer on the car that he drives. The place of the host's copy, sent to him, would hold him back like a brake.
@@ -622,7 +660,7 @@ local Poured = {} -- client: car -> the host's last word about the fuel; more th
 local Word = {} -- client: part -> the host's last word about its condition
 local Agreed = {} -- colour and lights of a car both PCs know; another value means that somebody here has changed it
 local AskAgain -- set below, with the parts
-function M.Forget() outside = nil; Driving, myCar, Seated, SeatedRemote, swapping, Poured, Word, Agreed, Silent, Said, Keys, Holder, Many, Hauler, pulled = {}, nil, nil, {}, false, {}, {}, {}, {}, {}, {}, {}, {}, {}, nil; AskAgain() end
+function M.Forget() outside, Near = nil, {}; Driving, myCar, Seated, SeatedRemote, swapping, Poured, Word, Agreed, Silent, Said, Keys, Holder, Many, Hauler, pulled = {}, nil, nil, {}, false, {}, {}, {}, {}, {}, {}, {}, {}, {}, nil; AskAgain() end
 local function CheckWorld()
   local pc = LocalPC()
   if NetRole() == "standalone" or (pc and pc:GetFullName() ~= world) then
@@ -804,9 +842,70 @@ AskAgain = function() askedParts, calm = false, 0 end
 local function HostHero() -- at the wheel the own hero is not controlled either, the car is
   if NetRole() == "server" then return FriendHero() end -- v0.10.0: not the hero of a dead connection
   local me = LocalHero()
-  for _, h in ipairs(FindAllOf("BP_Hero_C") or {}) do
+  for _, h in ipairs(All("BP_Hero_C")) do
     if h:IsValid() and not h.bActorIsBeingDestroyed and not h:IsLocallyControlled() and not (me and h:GetAddress() == me:GetAddress()) then return h end
   end
+end
+-- v0.20.0: two players from the Workshop never found the second seat: the game has a zone to get in only on the left, and says nothing (31.12.2026).
+-- E does nothing in the game while his hand is empty. LookToTrace of the game writes 60 times a second into LookToActor what he looks at, up to 3 m away
+local function OnFoot() -- and the other one is in this world
+  local role, hero = NetRole(), LocalHero()
+  if role == "standalone" or role == "client" and not Placed() or not (hero and HostHero()) then return end
+  if not (Seated or myCar or hero.ImSitting or hero:GetAttachParentActor():IsValid()) then return hero end
+end
+local function Full(hero) -- E belongs to the game then
+  local i = hero.ItemsInHand[hero.ItemInHandIndex + 1]
+  return i and i:IsValid() or hero.GrabbedItem:IsValid()
+end
+local function TheOther() return MyRole() == "host" and "friend" or "host" end
+local listens = false
+local byE = parts.New("second seat by E", function() end)
+local function LooksInto(hero) -- the car into which E would seat him
+  local found
+  byE.Run(function()
+    local pc = LocalPC()
+    parts.Object(pc, "LookToTrace")
+    local it = pc.LookToActor
+    if not it:IsValid() then return end
+    for _, car in ipairs({ it, it.AttachedInCar, it:GetParentActor() }) do -- the car, a door or another part of it, its radio
+      if car:IsValid() and car:IsA("/Game/VehicleSystem/DemoAssets/Vehicle_DemoBase.Vehicle_DemoBase_C") and Alive(car)
+        and (Driving[CarKey(car)] == TheOther() or ToLocal(car, hero:K2_GetActorLocation()).Y > 0) then found = car end
+    end
+  end)
+  return found
+end
+local function OnE()
+  local hero = OnFoot()
+  local car = hero and not Full(hero) and LooksInto(hero)
+  if car then SitPassenger(car) end
+end
+local hint = nil -- the last one
+local function SeatTick()
+  local on = Seated and Seated.car or myCar
+  if on and on:IsValid() then Near[CarKey(on)] = { car = on, taken = Driving[CarKey(on)] == TheOther(), door = "G" } end -- he knows this one, also when he gets out
+  local hero = OnFoot()
+  if not hero then return end
+  if not listens then byE.Run(function() for _, name in ipairs(KeysOf("keyInteract")) do require("keys").On(name, OnE) end; listens = true end) end
+  if cfg.Hints == false then return end
+  local at, other, drives = hero:K2_GetActorLocation(), TheOther(), false
+  for _, who in pairs(Driving) do drives = drives or who == other end
+  for key, it in pairs(Near) do
+    local d = it.car:IsValid() and sub(it.car:K2_GetActorLocation(), at)
+    if not d or dot(d, d) > 600 ^ 2 then Near[key] = nil else it.taken = it.taken and Driving[key] == other end
+  end
+  local car = LooksInto(hero)
+  local key, door = car and CarKey(car), Full(hero) and "G" or "E"
+  local was = key and Near[key] and Near[key].door
+  if not key or was and (was == door or was == "G") then -- G always works: who has read that needs no other
+    car, door = drives and NearestCar(hero, 450), nil -- the one that G takes
+    key = car and CarKey(car)
+    if not key or Driving[key] ~= other or Near[key] and Near[key].taken then return end
+  end
+  local shown = Showing()
+  if shown and shown ~= hint then return end -- he reads something else, this can wait
+  hint = door == "G" and L("[G] сесть пассажиром") or door and L("[E] сесть пассажиром") or L("G: сесть пассажиром")
+  Near[key] = { car = car, taken = Driving[key] == other, door = door or Near[key] and Near[key].door }
+  Show(hint, 5)
 end
 -- The game passes a part through the hands of the hero: attaching empties the slot he has open, taking off fills it.
 -- While the mod does it, main.lua names the host's hero, whose hands are always empty on this PC.
@@ -1207,7 +1306,7 @@ function M.Leave() -- true when the player was sitting in a car or on a chair
 end
 
 function M.Init(api)
-  After, Show, L = api.After, api.Show, api.L
+  After, Show, L, Showing, All = api.After, api.Show, api.L, api.Showing, api.All
   P, Safe, Send, NetRole, LocalPC, RemotePCs, LocalHero, FriendHero, Placed, cfg, FixTrailers, HookOnce = api.P, api.Safe, api.Send, api.NetRole, api.LocalPC, api.RemotePCs, api.LocalHero, api.FriendHero, api.Placed, api.cfg, api.FixTrailers, api.HookOnce
   api.On("PAX_ON", OnPaxOn); api.On("PAX_OFF", OnPaxOff)
   api.On("ENG", OnEngine); api.On("KEY", OnKey); api.On("FILL", OnFill)
@@ -1228,6 +1327,7 @@ function M.Init(api)
   end) end
   GameLoop(250, function() Safe("seats.drive", DriveTick) end)
   GameLoop(500, function() Safe("seats.caps", CapTick); Safe("seats.lean", LeanTick) end)
+  GameLoop(500, function() Safe("seats.second", SeatTick) end)
   local second = false
   GameLoop(500, function() -- each of them once a second, but in two halves: 5 ms at once are too many for one picture
     second = not second
