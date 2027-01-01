@@ -6,6 +6,8 @@ The game itself is made for one player. With the mod one player opens their worl
 
 **[Download UTS-Coop_v0.20.0_EN.zip](download/UTS-Coop_v0.20.0_EN.zip?raw=true)**: the same archive for both players. Version 0.20.0, a test version.
 
+**Update 0.20.0, January 1, 2027.** All keys of the mod on the screen with F1, a passenger seat that is easy to find, things that no longer jump, and a lighter mod: [what is new](#new-in-0200). Both players close the game and run `1_INSTALL.bat` again, also those who are subscribed in the [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3864766777): Steam only downloads the files.
+
 Unofficial, not connected with the developer of the game. Both players need their own copy of the game on Steam.
 
 ## How it works
@@ -86,6 +88,7 @@ Step by step: [guide for the HOST](HOST_GUIDE.txt), [guide for the FRIEND](FRIEN
 - A long push into the side of the other car with full throttle can turn it over. "Restore the car" in the pause menu helps.
 - Two cars of the same model may swap their drivers in a tunnel. Nothing is lost.
 - A player who holds a thing still in the air: the other one may see it on the ground, for two seconds or until it is let go.
+- You grab a thing and it does not follow your hand: let it go and grab it once more.
 - The in-game voice has not been tested. Use Discord or Telegram.
 - The driver cannot get out of a car that lies on its side, as in the game itself. "Restore the car" in the pause menu helps.
 - After an interrupted line of several seconds the car of the other player is put where it really is at once: it jumps on the screen.
